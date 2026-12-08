@@ -124,11 +124,16 @@ func TestConfig(t *testing.T) {
 	t.Setenv("GREYID_CLIENT_ID", "money")
 	t.Setenv("GREYID_CLIENT_SECRET", "")
 	cfg := greyid.ConfigFromEnv("https://money.grey.one/complete/greyid/")
-	if cfg.Issuer != greyid.DefaultIssuer || cfg.Enabled() || cfg.Validate() == nil {
+	if cfg.Issuer != greyid.DefaultIssuer || cfg.Enabled() || !cfg.Partial() || cfg.Validate() != nil {
 		t.Fatalf("half configured: %+v %v", cfg, cfg.Validate())
 	}
 	t.Setenv("GREYID_CLIENT_SECRET", "s")
-	if cfg := greyid.ConfigFromEnv("https://money.grey.one/complete/greyid/"); !cfg.Enabled() || cfg.Validate() != nil {
+	t.Setenv("GREYID_ISSUER", "not a url")
+	if greyid.ConfigFromEnv("https://money.grey.one/complete/greyid/").Validate() == nil {
+		t.Fatal("bad issuer accepted")
+	}
+	t.Setenv("GREYID_ISSUER", "")
+	if cfg := greyid.ConfigFromEnv("https://money.grey.one/complete/greyid/"); !cfg.Enabled() || cfg.Partial() || cfg.Validate() != nil {
 		t.Fatalf("configured: %v", cfg.Validate())
 	}
 }

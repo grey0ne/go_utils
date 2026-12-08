@@ -76,10 +76,16 @@ func ConfigFromEnv(redirectURI string) Config {
 	}
 }
 
-// Enabled: the client is configured (sign-in is off otherwise).
+// Enabled: the client is configured (sign-in is off otherwise, also when only one of the id
+// and the secret is set: dev environments often have the id without the secret).
 func (c Config) Enabled() bool { return c.ClientID != "" && c.ClientSecret != "" }
 
-// Validate reports configuration mistakes (an unconfigured client is not one: see Enabled).
+// Partial: only one of the client id and secret is set. Validate accepts it (sign-in is just
+// disabled); projects that want to refuse to start check it themselves.
+func (c Config) Partial() bool { return (c.ClientID == "") != (c.ClientSecret == "") }
+
+// Validate reports configuration mistakes: malformed URLs. An unconfigured or partially
+// configured client is not a mistake (see Enabled, Partial).
 func (c Config) Validate() error {
 	var errs []error
 	if !env.ValidURL(c.Issuer) {
@@ -87,9 +93,6 @@ func (c Config) Validate() error {
 	}
 	if c.InternalURL != "" && !env.ValidURL(c.InternalURL) {
 		errs = append(errs, errors.New("GREYID_INTERNAL_URL must be a URL, e.g. http://greyid-go:8080"))
-	}
-	if (c.ClientID == "") != (c.ClientSecret == "") {
-		errs = append(errs, errors.New("GREYID_CLIENT_ID and GREYID_CLIENT_SECRET must be set together"))
 	}
 	if c.Enabled() && !env.ValidURL(c.RedirectURI) {
 		errs = append(errs, fmt.Errorf("greyid: redirect URI %q is not a URL", c.RedirectURI))
