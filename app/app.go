@@ -1,0 +1,51 @@
+// Package app is the entry point of a service binary: a JSON logger, a context cancelled on
+// SIGINT/SIGTERM and a command chosen by the first argument ("serve" when there is none).
+//
+//	func main() {
+//		app.Main(map[string]app.Command{"serve": serve, "migrate": migrate})
+//	}
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+)
+
+// Command runs until it is done or ctx is cancelled (a signal).
+type Command func(ctx context.Context, log *slog.Logger) error
+
+// Main runs the command named by os.Args[1] (default "serve") and exits with 1 on an error.
+func Main(commands map[string]Command) {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := Run(ctx, log, commands, os.Args[1:])
+	stop()
+	if err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+// Run dispatches args[0] (default "serve") to its command; the command sees os.Args unchanged.
+func Run(ctx context.Context, log *slog.Logger, commands map[string]Command, args []string) error {
+	name := "serve"
+	if len(args) > 0 {
+		name = args[0]
+	}
+	cmd, ok := commands[name]
+	if !ok {
+		names := make([]string, 0, len(commands))
+		for n := range commands {
+			names = append(names, n)
+		}
+		slices.Sort(names)
+		return fmt.Errorf("unknown command %q (%s)", name, strings.Join(names, ", "))
+	}
+	return cmd(ctx, log)
+}

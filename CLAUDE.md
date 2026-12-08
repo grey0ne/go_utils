@@ -1,0 +1,19 @@
+# go_utils
+
+Shared Go packages of the Grey projects' backends (`github.com/grey0ne/go_utils`), consumed as a
+versioned module (`go get …@vX.Y.Z`) by greyid, greymail, odaq, money. See README.md.
+
+Rules:
+- Project-agnostic: no project names, routes, tables or texts. What differs between projects is a
+  parameter (cookie name, redirect URI, migrations FS, CSP).
+- Backward compatible within v0 minor bumps as far as possible: the projects upgrade one by one.
+  A breaking change gets a note in the tag message and the projects are updated in the same go.
+- Dependencies: the standard library and pgx only. Think twice before adding one: every project
+  inherits it.
+- Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`)
+  keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
+- `db.Migrate` records versions as file names without `.sql` in `schema_migrations (version text)`;
+  it upgrades the older integer layout in place. Never change how versions are derived: projects'
+  applied migrations would run again.
+- Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
+- Release: commit, push, `git tag vX.Y.Z && git push --tags`; never move a tag.

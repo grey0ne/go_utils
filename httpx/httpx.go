@@ -1,0 +1,156 @@
+// Package httpx holds the HTTP plumbing every service repeats: security headers, request log,
+// panic recovery, graceful serving and safe redirects.
+package httpx
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Middleware wraps a handler.
+type Middleware func(http.Handler) http.Handler
+
+// Chain applies middlewares so that the first one is the outermost.
+func Chain(h http.Handler, mws ...Middleware) http.Handler {
+	for i := len(mws) - 1; i >= 0; i-- {
+		h = mws[i](h)
+	}
+	return h
+}
+
+// StrictCSP allows only same-origin scripts, styles and connections: no inline JS or CSS.
+const StrictCSP = "default-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+
+// SecurityHeaders sets the CSP (when csp is not empty) and the usual hardening headers.
+func SecurityHeaders(csp string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := w.Header()
+			if csp != "" {
+				h.Set("Content-Security-Policy", csp)
+			}
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Referrer-Policy", "same-origin")
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// StatusWriter records the status code of a response.
+type StatusWriter struct {
+	http.ResponseWriter
+	Status int
+}
+
+func (w *StatusWriter) WriteHeader(code int) {
+	if w.Status == 0 {
+		w.Status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *StatusWriter) Write(b []byte) (int, error) {
+	if w.Status == 0 {
+		w.Status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer (flush, hijack).
+func (w *StatusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// LogRequests logs method, path (never the query: it carries codes and tokens), status and
+// duration of every request except paths starting with one of quiet (e.g. "/health", "/static/").
+func LogRequests(log *slog.Logger, quiet ...string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			sw := &StatusWriter{ResponseWriter: w}
+			next.ServeHTTP(sw, r)
+			for _, q := range quiet {
+				if strings.HasPrefix(r.URL.Path, q) {
+					return
+				}
+			}
+			if sw.Status == 0 {
+				sw.Status = http.StatusOK
+			}
+			log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.Status,
+				"duration_ms", time.Since(start).Milliseconds())
+		})
+	}
+}
+
+// Recover answers 500 instead of dropping the connection when a handler panics.
+func Recover(log *slog.Logger) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				if v := recover(); v != nil {
+					if v == http.ErrAbortHandler {
+						panic(v)
+					}
+					log.Error("panic", "method", r.Method, "path", r.URL.Path, "panic", v)
+					http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+				}
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Serve runs the server on addr until ctx is cancelled, then shuts it down gracefully
+// (15 s for running requests). Timeouts protect from slow clients.
+func Serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) error {
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", addr)
+		errCh <- srv.ListenAndServe()
+	}()
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// LocalPath returns next when it is a path of this site (safe to redirect to after a sign-in:
+// no open redirect), def otherwise.
+func LocalPath(next, def string) string {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n\t") {
+		return def
+	}
+	return next
+}
+
+// ClientIP is the client's address: the shared proxy of the deploy module replaces
+// X-Forwarded-For with it; RemoteAddr when there is no proxy.
+func ClientIP(r *http.Request) string {
+	if ip := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); ip != "" {
+		return ip
+	}
+	return r.RemoteAddr
+}
+
+// IsHTMX: the request comes from htmx.
+func IsHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
