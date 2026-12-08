@@ -205,14 +205,19 @@ func (c *Client) AuthorizeURL(state, nonce, verifier string) string {
 }
 
 // Finish handles the callback: checks the state against the cookie (and clears it: one attempt
-// per sign-in), exchanges the code and checks the ID token. The LoginState of the started
-// sign-in comes back also with ErrDeclined and ErrFailed (to return to the right page).
+// per sign-in), exchanges the code and checks the ID token. The LoginState of the sign-in this
+// browser started comes back with every error but a missing cookie (to return to the right
+// page); it is the browser's own cookie, so Next must still be checked (httpx.LocalPath).
 func (c *Client) Finish(w http.ResponseWriter, r *http.Request) (Account, LoginState, error) {
 	f, ok := c.readCookie(r)
 	c.setCookie(w, "", -1)
 	q := r.URL.Query()
-	if !ok || subtle.ConstantTimeCompare([]byte(f.State), []byte(q.Get("state"))) != 1 {
+	if !ok {
 		return Account{}, LoginState{}, ErrNoLogin
+	}
+	if subtle.ConstantTimeCompare([]byte(f.State), []byte(q.Get("state"))) != 1 {
+		// The sign-in this browser started comes back, to return to where it began.
+		return Account{}, f.LoginState, ErrNoLogin
 	}
 	if e := q.Get("error"); e != "" {
 		return Account{}, f.LoginState, fmt.Errorf("%w: %s", ErrDeclined, e)

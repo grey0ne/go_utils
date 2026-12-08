@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -137,7 +138,16 @@ func Serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) e
 // LocalPath returns next when it is a path of this site (safe to redirect to after a sign-in:
 // no open redirect), def otherwise.
 func LocalPath(next, def string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.ContainsAny(next, "\\\r\n\t") {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, "\\") {
+		return def
+	}
+	for _, r := range next {
+		if r < 0x20 || r == 0x7f {
+			return def
+		}
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return def
 	}
 	return next

@@ -11,7 +11,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 |---|---|
 | `app` | `app.Main(map[string]app.Command{"serve": …, "migrate": …})`: JSON log, context cancelled on SIGINT/SIGTERM, the command from the first argument (default `serve`). |
 | `env` | Settings from the environment: `String`, `Bool`, `Int`, `Duration`, `List`, `DatabaseURL()` (`DATABASE_URL` or the `DATABASE_*` variables of the deploy module), `PublicURL("PUBLIC_URL")` (else `https://$PROJECT_DOMAIN`). |
-| `db` | `Open` (a small pool that waits for the database), `Migrate` (the `*.sql` files of an `fs.FS` in name order, recorded in `schema_migrations`, under an advisory lock), SQLSTATE helpers. |
+| `db` | `Open` (a small pool that waits for the database; `Options.MaxConns` wins over `pool_max_conns` in the URL), `Migrate` (the `*.sql` files of an `fs.FS` in name order, recorded in `schema_migrations`, under an advisory lock), SQLSTATE helpers. |
 | `dbtest` | `Pool(t, migrations)`: a migrated database in a schema of its own per test (`TEST_DATABASE_URL`, skipped without it). |
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
@@ -58,6 +58,6 @@ never move or reuse one.
 Tests: `go test ./...`; the database tests need a throwaway Postgres:
 
 ```bash
-docker run -d --rm --name test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16-alpine
+docker run -d --rm --name test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16.15-alpine
 TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable' go test ./...
 ```

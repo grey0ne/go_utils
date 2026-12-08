@@ -89,7 +89,7 @@ func TestRejected(t *testing.T) {
 	// A forged state.
 	loc := a.start(t)
 	a.get(t, strings.Replace(p.Authorize(t, loc), "state=", "state=forged", 1))
-	if !errors.Is(a.err, greyid.ErrNoLogin) {
+	if !errors.Is(a.err, greyid.ErrNoLogin) || a.login.Data != "link:42" {
 		t.Fatalf("forged state: %v", a.err)
 	}
 	// Declined at Grey ID: the login state still comes back.

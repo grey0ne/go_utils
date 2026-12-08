@@ -11,6 +11,7 @@ func TestLocalPath(t *testing.T) {
 	for in, want := range map[string]string{
 		"": "/", "/": "/", "/accounts/1?x=2": "/accounts/1?x=2",
 		"//evil.example": "/", "https://evil.example": "/", "/\\evil.example": "/", "/a\r\nb": "/",
+		"/a\x00b": "/", "/a\x7fb": "/", "/%zz": "/", "/путь?q=1#x": "/путь?q=1#x", "/a/b%20c": "/a/b%20c",
 	} {
 		if got := LocalPath(in, "/"); got != want {
 			t.Errorf("LocalPath(%q) = %q, want %q", in, got, want)
