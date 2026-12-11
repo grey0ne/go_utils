@@ -17,7 +17,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs`, a language switch, `Check` for the tests. |
-| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error (see below). |
+| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below). |
 
 ## Using it in a project
 
@@ -111,6 +111,32 @@ r.Use(bundle.Middleware(cookie), httpx.ErrorPages(s.errorPage), httpx.Recover(lo
 ```
 
 So handlers just call `http.Error(w, i18n.T(ctx, "Errors.x"), status)` or `http.NotFound`.
+### Errors of htmx requests
+
+htmx does not swap 4xx/5xx responses: without help the user sees nothing. `httpx.HTMXErrors`
+serves a small script (no texts of its own) that shows them in the page's element `#htmx-error`:
+the text of a `text/plain` error response, else its `data-error`; `data-network` when the server
+cannot be reached. The ErrorPage answers htmx with that text:
+
+```go
+r.Get("/static/htmx-errors.js", httpx.HTMXErrors.ServeHTTP)   // ETag, revalidated
+
+// in the ErrorPage, before rendering the page:
+if httpx.IsHTMX(r) {
+	httpx.HTMXErrorText(w, status, title+". "+msg)
+	return true
+}
+```
+
+```html
+<script src="/static/htmx-errors.js" defer></script>   <!-- after htmx -->
+<div id="htmx-error" class="htmx-error" role="alert" hidden data-error="{{t "Errors.request"}}" data-network="{{t "Errors.network"}}">
+  <span data-text></span> <button type="button" data-close aria-label="{{t "Errors.close"}}">×</button>
+</div>
+```
+
+The style of `.htmx-error` is the project's (a fixed toast at the bottom, `[hidden] { display: none }`).
+
 With chi, register no wildcard route of one method (`r.Options("/*", …)` for CORS): every unknown
 path would then be a 405 instead of a 404.
 

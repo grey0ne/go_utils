@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -76,5 +77,38 @@ func TestErrorPages(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != 404 || rec.Body.String() != "<h1>404</h1><p></p>" {
 		t.Errorf("htmx: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHTMXErrors(t *testing.T) {
+	rec := httptest.NewRecorder()
+	HTMXErrors.ServeHTTP(rec, httptest.NewRequest("GET", "/static/htmx-errors.js", nil))
+	etag := rec.Header().Get("ETag")
+	if rec.Code != 200 || etag == "" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") ||
+		!strings.Contains(rec.Body.String(), "htmx:responseError") {
+		t.Fatalf("script: %d %v", rec.Code, rec.Header())
+	}
+	req := httptest.NewRequest("GET", "/static/htmx-errors.js", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec = httptest.NewRecorder()
+	HTMXErrors.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("revalidation: %d", rec.Code)
+	}
+
+	// An ErrorPage answering htmx with the text, the page for the others.
+	h := ErrorPages(func(w http.ResponseWriter, r *http.Request, status int, msg string) bool {
+		if IsHTMX(r) {
+			HTMXErrorText(w, status, "Не найдено")
+			return true
+		}
+		return false
+	})(http.NotFoundHandler())
+	req = httptest.NewRequest("GET", "/x", nil)
+	req.Header.Set("HX-Request", "true")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 404 || rec.Body.String() != "Не найдено" || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain") {
+		t.Fatalf("htmx text: %d %q", rec.Code, rec.Body.String())
 	}
 }
