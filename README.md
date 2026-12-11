@@ -17,7 +17,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs`, a language switch, `Check` for the tests. |
-| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`. |
+| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error (see below). |
 
 ## Using it in a project
 
@@ -88,6 +88,31 @@ The switch sets the cookie and redirects to `next` (htmx: `HX-Redirect`, a full 
 `lang` removes the cookie (the browser's language again). In the tests: `bundle.Check()` (missing
 and extra keys, other arguments, plural categories of the language) and
 `Options.OnMissing: func(lang, key string) { t.Errorf(…) }` while rendering the pages.
+
+## Error pages (`httpx.ErrorPages`)
+
+Every plain-text error response inside it becomes the project's page: `http.Error`,
+`http.NotFound`, the 404 / 405 of the router (http.ServeMux or chi alike, the `Allow` header kept),
+the 500 of `Recover`. JSON errors, HTML pages and statuses below 400 pass unchanged. The page gets
+the status and the handler's text (`""` for the stock texts like "404 page not found"); it returns
+false to keep the plain answer, e.g. for API callers:
+
+```go
+func (s *Server) errorPage(w http.ResponseWriter, r *http.Request, status int, msg string) bool {
+	if !httpx.WantsHTML(r) {   // text/html in Accept, or htmx
+		return false
+	}
+	s.render(w, r, status, "error", …)   // title by status (i18n), msg as the detail
+	return true
+}
+
+// inside the middleware the page needs (language, session), Recover inside it:
+r.Use(bundle.Middleware(cookie), httpx.ErrorPages(s.errorPage), httpx.Recover(log))
+```
+
+So handlers just call `http.Error(w, i18n.T(ctx, "Errors.x"), status)` or `http.NotFound`.
+With chi, register no wildcard route of one method (`r.Options("/*", …)` for CORS): every unknown
+path would then be a 405 instead of a 404.
 
 ## Changing it
 
