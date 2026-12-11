@@ -9,8 +9,10 @@ Rules:
 - Backward compatible within v0 minor bumps as far as possible: the projects upgrade one by one.
   A breaking change gets a note in the tag message and the projects are updated in the same go.
 - Dependencies: the standard library and pgx only. Think twice before adding one: every project
-  inherits it.
-- Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`)
+  inherits it. The one exception: `mcpx` uses the official MCP SDK (`modelcontextprotocol/go-sdk`),
+  imported by no other package, so a project without MCP never compiles it.
+- Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
+  `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
 - `db.Migrate` records versions as file names without `.sql` in `schema_migrations (version text)`;
   it upgrades the older integer layout in place. Never change how versions are derived: projects'

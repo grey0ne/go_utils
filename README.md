@@ -17,6 +17,8 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs`, a language switch, `Check` for the tests. |
+| `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). |
+| `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page. The only package with a dependency beyond pgx (the MCP SDK). |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below). |
 
 ## Using it in a project
@@ -139,6 +141,33 @@ The style of `.htmx-error` is the project's (a fixed toast at the bottom, `[hidd
 
 With chi, register no wildcard route of one method (`r.Options("/*", …)` for CORS): every unknown
 path would then be a 405 instead of a 404.
+
+## MCP for agents (`apitoken`, `mcpx`)
+
+A user issues a personal token on a page of the project; an agent connects to `/mcp` with it and
+acts as that user. The project keeps: the table (its migration, the foreign key to its users), the
+tokens page (its layout and language) and the tools.
+
+```go
+tokens := apitoken.New(pool, apitoken.Options{Prefix: "money_"})   // table api_tokens, owner user_id
+
+// tokens page (behind the session): Create / List / Revoke with the signed-in user as the owner
+secret, tok, err := tokens.Create(ctx, userID, r.PostFormValue("name"))   // ErrNameRequired / ErrNameTooLong
+// show secret once, with mcpx.ClaudeCommand("money", publicURL+"/mcp", secret)
+
+// outside the CSRF protection and ErrorPages (no cookies; the SDK checks origins itself)
+root.Handle("/mcp", mcpx.Handler(mcpx.Options{
+	Name: "money", Version: version, Instructions: "…how the tools fit together…",
+	Tokens: tokens, Hint: "create one at " + publicURL + "/tokens", Log: log,
+	Tools: func(s *mcp.Server, owner string) {
+		t := &tools{store: st, userID: owner}          // every store call takes the owner
+		mcp.AddTool(s, &mcp.Tool{Name: "list_accounts", Description: "…", Annotations: mcpx.ReadOnly}, t.listAccounts)
+	},
+}))
+```
+
+Tests connect with the SDK's client (`mcp.StreamableClientTransport` with an `http.Client` adding
+`Authorization: Bearer …`), as `mcpx/mcpx_test.go` does, with two owners: neither sees the other's data.
 
 ## Changing it
 
