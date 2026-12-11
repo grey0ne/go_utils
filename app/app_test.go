@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -20,7 +21,7 @@ func TestRun(t *testing.T) {
 	if err := Run(context.Background(), log, cmds, []string{"migrate"}); err != nil || ran != "migrate" {
 		t.Fatalf("migrate: %v %s", err, ran)
 	}
-	if err := Run(context.Background(), log, cmds, []string{"nope"}); err == nil || !strings.Contains(err.Error(), "migrate, serve") {
+	if err := Run(context.Background(), log, cmds, []string{"nope"}); !errors.Is(err, ErrUnknownCommand) || !strings.Contains(err.Error(), "migrate, serve") {
 		t.Fatalf("unknown: %v", err)
 	}
 }

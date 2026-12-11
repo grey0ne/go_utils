@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,7 +21,15 @@ import (
 // Command runs until it is done or ctx is cancelled (a signal).
 type Command func(ctx context.Context, log *slog.Logger) error
 
-// Main runs the command named by os.Args[1] (default "serve") and exits with 1 on an error.
+// ErrUnknownCommand: no command of that name. Main exits with ExitUnknownCommand for it, so tools
+// (the deploy module's `pc load_fixtures`) tell "not implemented in this project" from a failure.
+var ErrUnknownCommand = errors.New("unknown command")
+
+// ExitUnknownCommand: the exit status of Main for an unknown command (1 for any other error).
+const ExitUnknownCommand = 2
+
+// Main runs the command named by os.Args[1] (default "serve") and exits with 1 on an error, with
+// ExitUnknownCommand when there is no such command.
 func Main(commands map[string]Command) {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -28,6 +37,9 @@ func Main(commands map[string]Command) {
 	stop()
 	if err != nil {
 		log.Error("fatal", "err", err)
+		if errors.Is(err, ErrUnknownCommand) {
+			os.Exit(ExitUnknownCommand)
+		}
 		os.Exit(1)
 	}
 }
@@ -45,7 +57,7 @@ func Run(ctx context.Context, log *slog.Logger, commands map[string]Command, arg
 			names = append(names, n)
 		}
 		slices.Sort(names)
-		return fmt.Errorf("unknown command %q (%s)", name, strings.Join(names, ", "))
+		return fmt.Errorf("%w %q (%s)", ErrUnknownCommand, name, strings.Join(names, ", "))
 	}
 	return cmd(ctx, log)
 }
