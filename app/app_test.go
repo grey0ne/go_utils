@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,6 +21,12 @@ func TestRun(t *testing.T) {
 	}
 	if err := Run(context.Background(), log, cmds, []string{"migrate"}); err != nil || ran != "migrate" {
 		t.Fatalf("migrate: %v %s", err, ran)
+	}
+	var help strings.Builder
+	output = &help
+	defer func() { output = os.Stdout }()
+	if err := Run(context.Background(), log, cmds, []string{"help"}); err != nil || help.String() != "migrate\nserve\n" {
+		t.Fatalf("help: %v %q", err, help.String())
 	}
 	if err := Run(context.Background(), log, cmds, []string{"nope"}); !errors.Is(err, ErrUnknownCommand) || !strings.Contains(err.Error(), "migrate, serve") {
 		t.Fatalf("unknown: %v", err)

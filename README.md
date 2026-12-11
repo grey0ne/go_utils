@@ -9,7 +9,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 
 | Package | |
 |---|---|
-| `app` | `app.Main(map[string]app.Command{"serve": …, "migrate": …})`: JSON log, context cancelled on SIGINT/SIGTERM, the command from the first argument (default `serve`); exit 1 on an error, 2 (`ExitUnknownCommand`) for an unknown command. |
+| `app` | `app.Main(map[string]app.Command{"serve": …, "migrate": …})`: JSON log, context cancelled on SIGINT/SIGTERM, the command from the first argument (default `serve`); exit 1 on an error, 2 (`ExitUnknownCommand`) for an unknown command; `app help` lists the commands (one per line) unless the service defines its own `help`. |
 | `env` | Settings from the environment: `String`, `Bool`, `Int`, `Duration`, `List`, `DatabaseURL()` (`DATABASE_URL` or the `DATABASE_*` variables of the deploy module), `PublicURL("PUBLIC_URL")` (else `https://$PROJECT_DOMAIN`). |
 | `db` | `Open` (a small pool that waits for the database; `Options.MaxConns` wins over `pool_max_conns` in the URL), `Migrate` (the `*.sql` files of an `fs.FS` in name order, recorded in `schema_migrations`, under an advisory lock), SQLSTATE helpers. |
 | `fixtures` | Dev data from backend-independent JSON (`fixtures/*.json` of the project, the same format and SQL as django_utils' `load_fixtures`): `{"tables": [{"table": "…", "rows": [{…}]}]}`, upserted by primary key in one transaction, sequences moved past the explicit ids. Register `"load_fixtures": fixtures.Command(openPool)`; the deploy module's `pc load_fixtures` runs it (refused without `FIXTURES_DEV=1`). |

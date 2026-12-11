@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -44,20 +45,31 @@ func Main(commands map[string]Command) {
 	}
 }
 
+// HelpCommand lists the commands, one per line (sorted), unless the service defines its own: the
+// deploy module's `pc listprodcommands` runs it in the production image.
+const HelpCommand = "help"
+
+// output of HelpCommand (tests replace it).
+var output io.Writer = os.Stdout
+
 // Run dispatches args[0] (default "serve") to its command; the command sees os.Args unchanged.
 func Run(ctx context.Context, log *slog.Logger, commands map[string]Command, args []string) error {
 	name := "serve"
 	if len(args) > 0 {
 		name = args[0]
 	}
-	cmd, ok := commands[name]
-	if !ok {
-		names := make([]string, 0, len(commands))
-		for n := range commands {
-			names = append(names, n)
-		}
-		slices.Sort(names)
-		return fmt.Errorf("%w %q (%s)", ErrUnknownCommand, name, strings.Join(names, ", "))
+	names := make([]string, 0, len(commands))
+	for n := range commands {
+		names = append(names, n)
 	}
-	return cmd(ctx, log)
+	slices.Sort(names)
+	cmd, ok := commands[name]
+	switch {
+	case ok:
+		return cmd(ctx, log)
+	case name == HelpCommand:
+		_, err := fmt.Fprintln(output, strings.Join(names, "\n"))
+		return err
+	}
+	return fmt.Errorf("%w %q (%s)", ErrUnknownCommand, name, strings.Join(names, ", "))
 }
