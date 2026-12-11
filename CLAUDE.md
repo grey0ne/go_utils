@@ -16,4 +16,6 @@ Rules:
   it upgrades the older integer layout in place. Never change how versions are derived: projects'
   applied migrations would run again.
 - Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
+- `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):
+  the same files must work on both sides.
 - Release: commit, push, `git tag vX.Y.Z && git push --tags`; never move a tag.

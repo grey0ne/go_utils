@@ -16,6 +16,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `dbtest` | `Pool(t, migrations)`: a migrated database in a schema of its own per test (`TEST_DATABASE_URL`, skipped without it). |
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
+| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs`, a language switch, `Check` for the tests. |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`. |
 
 ## Using it in a project
@@ -43,6 +44,50 @@ gid.Start(w, r, greyid.LoginState{Next: httpx.LocalPath(r.URL.Query().Get("next"
 acc, login, err := gid.Finish(w, r)   // errors.Is(err, greyid.ErrNoLogin / ErrDeclined / ErrFailed)
 // → the project's own user (by acc.Sub) and session, then redirect to login.Next
 ```
+
+## Localization (`i18n`)
+
+```
+go_backend/internal/web/messages/en.json   {"Login": {"title": "Sign in", "signInTo": "Sign in to {name}"},
+                                            "Events": {"count": "{n, plural, one {# event} other {# events}}"}}
+go_backend/internal/web/messages/ru.json   {"Login": {"title": "Вход", "signInTo": "Вход в {name}"},
+                                            "Events": {"count": "{n, plural, one {# событие} few {# события} many {# событий} other {# события}}"}}
+```
+
+```go
+//go:embed messages/*.json
+var messagesFS embed.FS
+
+sub, _ := fs.Sub(messagesFS, "messages")
+bundle, err := i18n.Load(i18n.Options{Default: "en"}, sub)   // shared catalogs first, the project's last
+cookie := i18n.Cookie{Name: "lang", Secure: cfg.SecureCookies()}
+
+// templates: parsed once per language with its functions
+pages, err := i18n.PerLang(bundle, func(l *i18n.Localizer) (*template.Template, error) {
+	return template.New("page").Funcs(funcs).Funcs(l.Funcs()).ParseFS(templatesFS, "templates/layout.html", "templates/page.html")
+})
+// render: pages[i18n.FromContext(r.Context()).Lang()]
+
+// routes (browser group, behind http.CrossOriginProtection)
+r.Use(bundle.Middleware(cookie))          // Content-Language, Vary; i18n.T(r.Context(), "Errors.notFound")
+r.Post("/lang", bundle.SwitchHandler(cookie).ServeHTTP)
+```
+
+```html
+<html lang="{{lang}}">
+<h1>{{t "Login.signInTo" "name" .App.Name}}</h1>
+<p>{{t "Events.count" "n" (len .Events)}}</p>
+<p>{{thtml "Login.consent"}}</p>   <!-- the message is trusted HTML, the arguments are escaped -->
+<form method="post" action="/lang"><input type="hidden" name="next" value="{{.Path}}">
+  <select name="lang" hx-post="/lang" hx-trigger="change" hx-include="closest form">
+    {{range langs}}<option value="{{.Code}}" {{if eq .Code lang}}selected{{end}}>{{.Name}}</option>{{end}}
+  </select></form>
+```
+
+The switch sets the cookie and redirects to `next` (htmx: `HX-Redirect`, a full reload); an empty
+`lang` removes the cookie (the browser's language again). In the tests: `bundle.Check()` (missing
+and extra keys, other arguments, plural categories of the language) and
+`Options.OnMissing: func(lang, key string) { t.Errorf(…) }` while rendering the pages.
 
 ## Changing it
 
