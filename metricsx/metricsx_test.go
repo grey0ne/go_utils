@@ -136,3 +136,16 @@ func TestTaskDone(t *testing.T) {
 		t.Error("a failing task has a success time")
 	}
 }
+
+func TestSetRoute(t *testing.T) {
+	h := HTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		SetRoute(r.Context(), "/users/{id}")
+		SetRoute(r.Context(), "/ignored")
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("PUT", "/users/42", nil))
+	SetRoute(context.Background(), "/no-op") // outside HTTP: nothing to set
+	if out := scrape(t); !strings.Contains(out, `http_requests_total{route="/users/{id}",method="PUT",status="202"} 1`) {
+		t.Errorf("route not set:\n%s", out)
+	}
+}

@@ -156,17 +156,22 @@ func HTTP(next http.Handler) http.Handler {
 	})
 }
 
+// SetRoute reports the route of the request to HTTP, for routers other than ServeMux (chi: a
+// middleware calling SetRoute(r.Context(), chi.RouteContext(r.Context()).RoutePattern()) after
+// next). Like Routes, the first pattern set wins; "" is ignored.
+func SetRoute(ctx context.Context, pattern string) {
+	if rt, ok := ctx.Value(routeKey{}).(*route); ok && rt.pattern == "" && pattern != "" {
+		rt.pattern = pattern
+	}
+}
+
 // Routes reports the pattern of the request mux matched to HTTP. Wrap every ServeMux (or any
 // handler that sets Request.Pattern): with nested muxes the innermost match wins ("GET
 // /accounts/{id}", not the outer "/").
 func Routes(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// ServeMux sets r.Pattern on this very request; deferred, so a panic keeps its route.
-		defer func() {
-			if rt, ok := r.Context().Value(routeKey{}).(*route); ok && rt.pattern == "" && r.Pattern != "" {
-				rt.pattern = r.Pattern
-			}
-		}()
+		defer func() { SetRoute(r.Context(), r.Pattern) }()
 		mux.ServeHTTP(w, r)
 	})
 }
