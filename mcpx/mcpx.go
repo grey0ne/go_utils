@@ -31,8 +31,11 @@ type Options struct {
 	Version      string
 	Instructions string // how the tools fit together, for the agent
 	// Tools registers the tools of one request's server, bound to the owner of its token.
-	Tools  func(s *mcp.Server, owner string)
-	Tokens *apitoken.Store
+	Tools func(s *mcp.Server, owner string)
+	// ScopedTools instead of Tools: bound to the owner and the scope of the token (a store with
+	// apitoken.Options.ScopeColumn, e.g. the organization the token was issued in).
+	ScopedTools func(s *mcp.Server, owner, scope string)
+	Tokens      *apitoken.Store
 	// Hint: where a user issues a token, in the 401 answer ("create one at https://…/tokens").
 	Hint string
 	Log  *slog.Logger
@@ -41,8 +44,8 @@ type Options struct {
 // Handler is the endpoint: bearer token, then a stateless server per request (JSON responses,
 // no sessions to keep: any replica answers).
 func Handler(o Options) http.Handler {
-	if o.Tools == nil || o.Tokens == nil || o.Name == "" {
-		panic("mcpx: Name, Tools and Tokens are required")
+	if (o.Tools == nil) == (o.ScopedTools == nil) || o.Tokens == nil || o.Name == "" {
+		panic("mcpx: Name, Tokens and one of Tools and ScopedTools are required")
 	}
 	log := o.Log
 	if log == nil {
@@ -54,7 +57,11 @@ func Handler(o Options) http.Handler {
 			return nil
 		}
 		s := mcp.NewServer(&mcp.Implementation{Name: o.Name, Version: o.Version}, &mcp.ServerOptions{Instructions: o.Instructions})
-		o.Tools(s, owner)
+		if o.ScopedTools != nil {
+			o.ScopedTools(s, owner, apitoken.ScopeFrom(r.Context()))
+		} else {
+			o.Tools(s, owner)
+		}
 		return s
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return o.Tokens.Require(o.Name, o.Hint, log.Error)(h)

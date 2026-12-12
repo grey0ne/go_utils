@@ -16,6 +16,10 @@
 //	CREATE INDEX api_tokens_user_idx ON api_tokens (user_id);
 //
 // Every query is scoped by the owner, except the lookup of a token's owner by its hash.
+//
+// A scope (Options.ScopeColumn, e.g. organization_id): the tokens also belong to a scope the owner
+// acts in. Then the store is used through Scoped(scope): Create writes the scope, List and Revoke
+// see only its tokens; Require puts the token's scope into the context (ScopeFrom).
 package apitoken
 
 import (
@@ -26,6 +30,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -40,6 +45,8 @@ var (
 	ErrNotFound     = errors.New("apitoken: not found")
 	ErrNameRequired = errors.New("apitoken: a name is required")
 	ErrNameTooLong  = errors.New("apitoken: the name is longer than 100 characters")
+	// ErrScopeRequired: a store with a ScopeColumn is used without Scoped.
+	ErrScopeRequired = errors.New("apitoken: the store has a scope column: use Scoped(scope)")
 )
 
 // MaxNameLength: the name says where the token is used ("laptop, Claude Code").
@@ -53,6 +60,8 @@ type Options struct {
 	// type with a text form (uuid, text): owners are strings here.
 	Table       string
 	OwnerColumn string
+	// ScopeColumn: optional, the column of the scope the owner acts in (e.g. "organization_id").
+	ScopeColumn string
 }
 
 var identifier = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
@@ -63,6 +72,9 @@ type Store struct {
 	prefix string
 	table  string
 	owner  string
+	// scopeCol: "" without scopes; scope: the value of a Scoped store ("" when not scoped).
+	scopeCol string
+	scope    string
 }
 
 // New returns the store; it panics on bad options (a programming error).
@@ -73,10 +85,30 @@ func New(pool *pgxpool.Pool, opts Options) *Store {
 	if opts.OwnerColumn == "" {
 		opts.OwnerColumn = "user_id"
 	}
-	if opts.Prefix == "" || !identifier.MatchString(opts.Table) || !identifier.MatchString(opts.OwnerColumn) {
+	if opts.Prefix == "" || !identifier.MatchString(opts.Table) || !identifier.MatchString(opts.OwnerColumn) ||
+		opts.ScopeColumn != "" && !identifier.MatchString(opts.ScopeColumn) {
 		panic("apitoken: a prefix and plain table and column names are required")
 	}
-	return &Store{pool: pool, prefix: opts.Prefix, table: opts.Table, owner: opts.OwnerColumn}
+	return &Store{pool: pool, prefix: opts.Prefix, table: opts.Table, owner: opts.OwnerColumn, scopeCol: opts.ScopeColumn}
+}
+
+// Scoped is the store bound to a scope (a store with Options.ScopeColumn): Create writes it, List,
+// Revoke and RevokeAll see only its tokens.
+func (s *Store) Scoped(scope string) *Store {
+	c := *s
+	c.scope = scope
+	return &c
+}
+
+// where: the condition of the owner's (and the scope's) tokens, its arguments from $1.
+func (s *Store) where(owner string) (string, []any, error) {
+	if s.scopeCol == "" {
+		return s.owner + `::text = $1`, []any{owner}, nil
+	}
+	if s.scope == "" {
+		return "", nil, ErrScopeRequired
+	}
+	return s.owner + `::text = $1 AND ` + s.scopeCol + `::text = $2`, []any{owner, s.scope}, nil
 }
 
 // Token is an issued token as its owner sees it (never the secret).
@@ -117,8 +149,15 @@ func (s *Store) Create(ctx context.Context, owner, name string) (string, Token, 
 	}
 	secret := s.prefix + base64.RawURLEncoding.EncodeToString(b)
 	t := Token{Name: name}
-	err = s.pool.QueryRow(ctx, `INSERT INTO `+s.table+` (`+s.owner+`, name, token_hash) VALUES ($1, $2, $3)
-		RETURNING id::text, created_at`, owner, name, Hash(secret)).Scan(&t.ID, &t.CreatedAt)
+	columns, values, args := s.owner+`, name, token_hash`, `$1, $2, $3`, []any{owner, name, Hash(secret)}
+	if s.scopeCol != "" {
+		if s.scope == "" {
+			return "", Token{}, ErrScopeRequired
+		}
+		columns, values, args = columns+`, `+s.scopeCol, values+`, $4`, append(args, s.scope)
+	}
+	err = s.pool.QueryRow(ctx, `INSERT INTO `+s.table+` (`+columns+`) VALUES (`+values+`)
+		RETURNING id::text, created_at`, args...).Scan(&t.ID, &t.CreatedAt)
 	if err != nil {
 		return "", Token{}, err
 	}
@@ -127,8 +166,12 @@ func (s *Store) Create(ctx context.Context, owner, name string) (string, Token, 
 
 // List returns the owner's tokens, newest first.
 func (s *Store) List(ctx context.Context, owner string) ([]Token, error) {
+	cond, args, err := s.where(owner)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `SELECT id::text, name, created_at, last_used_at FROM `+s.table+`
-		WHERE `+s.owner+`::text = $1 ORDER BY created_at DESC, id`, owner)
+		WHERE `+cond+` ORDER BY created_at DESC, id`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +184,11 @@ func (s *Store) List(ctx context.Context, owner string) ([]Token, error) {
 
 // Revoke deletes the owner's token; ErrNotFound for another owner's or an unknown id.
 func (s *Store) Revoke(ctx context.Context, owner, id string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+s.owner+`::text = $1 AND id::text = $2`, owner, id)
+	cond, args, err := s.where(owner)
+	if err != nil {
+		return err
+	}
+	tag, err := s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+cond+` AND id::text = $`+strconv.Itoa(len(args)+1), append(args, id)...)
 	if err != nil {
 		return err
 	}
@@ -151,25 +198,47 @@ func (s *Store) Revoke(ctx context.Context, owner, id string) error {
 	return nil
 }
 
-// RevokeAll deletes every token of the owner (e.g. when the owner loses access).
+// RevokeAll deletes every token of the owner (of the scope, when scoped; e.g. when the owner loses
+// access).
 func (s *Store) RevokeAll(ctx context.Context, owner string) error {
-	_, err := s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+s.owner+`::text = $1`, owner)
+	cond, args, err := s.where(owner)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+cond, args...)
 	return err
 }
 
 // Owner returns the owner of a token and records its use; ErrNotFound for an unknown or revoked
 // token, or one without the prefix.
 func (s *Store) Owner(ctx context.Context, token string) (string, error) {
+	id, err := s.Identify(ctx, token)
+	return id.Owner, err
+}
+
+// Identity of a token: its owner and scope ("" without a ScopeColumn).
+type Identity struct {
+	Owner string
+	Scope string
+}
+
+// Identify returns the owner and the scope of a token and records its use; ErrNotFound for an
+// unknown or revoked token, or one without the prefix.
+func (s *Store) Identify(ctx context.Context, token string) (Identity, error) {
 	if !strings.HasPrefix(token, s.prefix) {
-		return "", ErrNotFound
+		return Identity{}, ErrNotFound
 	}
-	var owner string
+	scope := `''`
+	if s.scopeCol != "" {
+		scope = s.scopeCol + `::text`
+	}
+	var id Identity
 	err := s.pool.QueryRow(ctx, `UPDATE `+s.table+` SET last_used_at = now() WHERE token_hash = $1
-		RETURNING `+s.owner+`::text`, Hash(token)).Scan(&owner)
+		RETURNING `+s.owner+`::text, `+scope, Hash(token)).Scan(&id.Owner, &id.Scope)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
+		return Identity{}, ErrNotFound
 	}
-	return owner, err
+	return id, err
 }
 
 // Bearer is the token of "Authorization: Bearer <token>" ("" without one).
@@ -194,8 +263,21 @@ func WithOwner(ctx context.Context, owner string) context.Context {
 	return context.WithValue(ctx, ownerKey{}, owner)
 }
 
+type scopeKey struct{}
+
+// ScopeFrom is the scope of the request's token (Require; "" without a ScopeColumn).
+func ScopeFrom(ctx context.Context) string {
+	sc, _ := ctx.Value(scopeKey{}).(string)
+	return sc
+}
+
+// WithScope puts a scope into the context (Require does it; tests may).
+func WithScope(ctx context.Context, scope string) context.Context {
+	return context.WithValue(ctx, scopeKey{}, scope)
+}
+
 // Require lets only requests with a valid bearer token through, their owner in the context
-// (OwnerFrom). Without one: 401 with WWW-Authenticate of the realm (the project's name) and the
+// (OwnerFrom) with its scope (ScopeFrom). Without one: 401 with WWW-Authenticate of the realm (the project's name) and the
 // hint in the body (where to issue a token, e.g. "create one at https://money.grey.one/tokens").
 // These requests carry no cookies: mount them outside the CSRF protection of the pages.
 func (s *Store) Require(realm, hint string, logError func(msg string, args ...any)) httpx.Middleware {
@@ -206,7 +288,7 @@ func (s *Store) Require(realm, hint string, logError func(msg string, args ...an
 				unauthorized(w, realm, "a bearer token is required: "+hint)
 				return
 			}
-			owner, err := s.Owner(r.Context(), token)
+			id, err := s.Identify(r.Context(), token)
 			if errors.Is(err, ErrNotFound) {
 				unauthorized(w, realm, "unknown or revoked token: "+hint)
 				return
@@ -217,7 +299,7 @@ func (s *Store) Require(realm, hint string, logError func(msg string, args ...an
 				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(WithOwner(r.Context(), owner)))
+			next.ServeHTTP(w, r.WithContext(WithScope(WithOwner(r.Context(), id.Owner), id.Scope)))
 		})
 	}
 }

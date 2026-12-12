@@ -22,6 +22,15 @@ CREATE TABLE api_tokens (
     token_hash bytea NOT NULL UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz
+);
+CREATE TABLE scoped_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL,
+    org text NOT NULL,
+    name text NOT NULL,
+    token_hash bytea NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
 );`)}}
 
 type bearer string
@@ -95,5 +104,49 @@ func TestHandler(t *testing.T) {
 	}
 	if got := ClaudeCommand("money", "https://m/mcp", "t_x"); got != `claude mcp add --transport http money https://m/mcp --header "Authorization: Bearer t_x"` {
 		t.Errorf("command: %s", got)
+	}
+}
+
+// TestScopedTools: the tools get the scope of the token too.
+func TestScopedTools(t *testing.T) {
+	ctx := context.Background()
+	tokens := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "s_", Table: "scoped_tokens", ScopeColumn: "org"})
+	srv := httptest.NewServer(Handler(Options{
+		Name: "test", Version: "1", Tokens: tokens, Hint: "create one at /tokens",
+		ScopedTools: func(s *mcp.Server, owner, scope string) {
+			mcp.AddTool(s, &mcp.Tool{Name: "whoami", Description: "The token's owner and scope.", Annotations: ReadOnly},
+				func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, WhoamiOut, error) {
+					return nil, WhoamiOut{Owner: owner + "@" + scope}, nil
+				})
+		},
+	}))
+	defer srv.Close()
+	secret, _, err := tokens.Scoped("grey").Create(ctx, "bob", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearer(secret)}, MaxRetries: -1, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"})
+	if err != nil || res.IsError {
+		t.Fatalf("call %+v %v", res, err)
+	}
+	if out, _ := res.StructuredContent.(map[string]any); out["owner"] != "bob@grey" {
+		t.Fatalf("owner %v", res.StructuredContent)
+	}
+	for _, o := range []Options{{Name: "x", Tokens: tokens}, {Name: "x", Tokens: tokens, Tools: func(*mcp.Server, string) {}, ScopedTools: func(*mcp.Server, string, string) {}}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("no panic for %+v", o)
+				}
+			}()
+			Handler(o)
+		}()
 	}
 }

@@ -31,6 +31,15 @@ CREATE TABLE agent_tokens (
     token_hash bytea NOT NULL UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz
+);
+CREATE TABLE org_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    organization_id uuid NOT NULL,
+    name text NOT NULL,
+    token_hash bytea NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
 );`)}}
 
 func TestTokens(t *testing.T) {
@@ -131,7 +140,7 @@ func TestTokens(t *testing.T) {
 }
 
 func TestOptions(t *testing.T) {
-	for _, o := range []Options{{}, {Prefix: "x_", Table: "t; DROP"}, {Prefix: "x_", OwnerColumn: "a b"}} {
+	for _, o := range []Options{{}, {Prefix: "x_", Table: "t; DROP"}, {Prefix: "x_", OwnerColumn: "a b"}, {Prefix: "x_", ScopeColumn: "x--"}} {
 		func() {
 			defer func() {
 				if recover() == nil {
@@ -140,5 +149,78 @@ func TestOptions(t *testing.T) {
 			}()
 			New(nil, o)
 		}()
+	}
+}
+
+// TestScopes: the tokens of one owner in two scopes (organizations) are apart; the scope of a
+// token reaches the request.
+func TestScopes(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.Pool(t, migrations)
+	var alice string
+	if err := pool.QueryRow(ctx, `INSERT INTO users DEFAULT VALUES RETURNING id::text`).Scan(&alice); err != nil {
+		t.Fatal(err)
+	}
+	orgA, orgB := "00000000-0000-0000-0000-00000000000a", "00000000-0000-0000-0000-00000000000b"
+	s := New(pool, Options{Prefix: "org_", Table: "org_tokens", ScopeColumn: "organization_id"})
+
+	if _, _, err := s.Create(ctx, alice, "x"); !errors.Is(err, ErrScopeRequired) {
+		t.Fatalf("create without a scope: %v", err)
+	}
+	if _, err := s.List(ctx, alice); !errors.Is(err, ErrScopeRequired) {
+		t.Fatalf("list without a scope: %v", err)
+	}
+	if err := s.Revoke(ctx, alice, "x"); !errors.Is(err, ErrScopeRequired) {
+		t.Fatalf("revoke without a scope: %v", err)
+	}
+	a, b := s.Scoped(orgA), s.Scoped(orgB)
+	secretA, tokA, err := a.Create(ctx, alice, "in A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secretB, _, err := b.Create(ctx, alice, "in B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list, err := a.List(ctx, alice); err != nil || len(list) != 1 || list[0].Name != "in A" {
+		t.Fatalf("list A: %+v %v", list, err)
+	}
+	if err := b.Revoke(ctx, alice, tokA.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoke A's token in B: %v", err)
+	}
+	if id, err := s.Identify(ctx, secretB); err != nil || id.Owner != alice || id.Scope != orgB {
+		t.Fatalf("identify B: %+v %v", id, err)
+	}
+	if owner, err := s.Owner(ctx, secretA); err != nil || owner != alice {
+		t.Fatalf("owner A: %q %v", owner, err)
+	}
+	// Without a scope column the scope is empty.
+	plain := New(pool, Options{Prefix: "test_"})
+	secret, _, err := plain.Create(ctx, alice, "plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := plain.Identify(ctx, secret); err != nil || id.Owner != alice || id.Scope != "" {
+		t.Fatalf("identify plain: %+v %v", id, err)
+	}
+
+	h := s.Require("test", "hint", nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(OwnerFrom(r.Context()) + "@" + ScopeFrom(r.Context())))
+	}))
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer "+secretA)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Body.String() != alice+"@"+orgA {
+		t.Fatalf("require: %q", rec.Body.String())
+	}
+	if err := a.RevokeAll(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := b.List(ctx, alice); len(list) != 1 {
+		t.Fatal("RevokeAll in A touched B")
+	}
+	if _, err := s.Identify(ctx, secretA); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked: %v", err)
 	}
 }
