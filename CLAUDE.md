@@ -10,7 +10,9 @@ Rules:
   A breaking change gets a note in the tag message and the projects are updated in the same go.
 - Dependencies: the standard library and pgx only. Think twice before adding one: every project
   inherits it. The one exception: `mcpx` uses the official MCP SDK (`modelcontextprotocol/go-sdk`),
-  imported by no other package, so a project without MCP never compiles it.
+  imported by no other package, so a project without MCP never compiles it; and `sentryx` uses the
+  Sentry SDK (`getsentry/sentry-go`, no transitive dependencies of note): `app.Main` reports the
+  log's errors through it, so every service gets Sentry by setting `SENTRY_DSN`.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).

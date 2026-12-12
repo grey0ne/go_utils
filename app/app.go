@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/grey0ne/go_utils/sentryx"
 )
 
 // Command runs until it is done or ctx is cancelled (a signal).
@@ -30,19 +32,33 @@ var ErrUnknownCommand = errors.New("unknown command")
 const ExitUnknownCommand = 2
 
 // Main runs the command named by os.Args[1] (default "serve") and exits with 1 on an error, with
-// ExitUnknownCommand when there is no such command.
+// ExitUnknownCommand when there is no such command. With SENTRY_DSN set, the log's errors go to
+// Sentry too (package sentryx).
 func Main(commands map[string]Command) {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := Run(ctx, log, commands, os.Args[1:])
-	stop()
+	reporting, err := sentryx.Init()
 	if err != nil {
-		log.Error("fatal", "err", err)
-		if errors.Is(err, ErrUnknownCommand) {
-			os.Exit(ExitUnknownCommand)
-		}
-		os.Exit(1)
+		log.Error("sentry disabled", "err", err)
+	} else if reporting {
+		log = slog.New(sentryx.NewHandler(log.Handler()))
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err = Run(ctx, log, commands, os.Args[1:])
+	stop()
+	code := 0
+	if err != nil {
+		code = 1
+		if errors.Is(err, ErrUnknownCommand) {
+			code = ExitUnknownCommand
+			log.Warn("fatal", "err", err) // a typo, not a fault worth an alert
+		} else {
+			log.Error("fatal", "err", err)
+		}
+	}
+	if reporting {
+		sentryx.Flush()
+	}
+	os.Exit(code)
 }
 
 // HelpCommand lists the commands, one per line (sorted), unless the service defines its own: the
