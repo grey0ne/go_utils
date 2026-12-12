@@ -113,3 +113,26 @@ func TestAddr(t *testing.T) {
 		t.Fatal(Addr())
 	}
 }
+
+func TestTaskDone(t *testing.T) {
+	ctx := context.Background()
+	TaskDone(ctx, "sync", nil)
+	TaskDone(ctx, "sync", context.DeadlineExceeded)
+	TaskDone(ctx, "failing", context.DeadlineExceeded)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	TaskDone(cancelled, "sync", context.Canceled)
+	out := scrape(t)
+	for _, want := range []string{
+		`background_task_runs_total{task="sync",result="ok"} 1`,
+		`background_task_runs_total{task="sync",result="error"} 1`,
+		`background_task_last_success_timestamp_seconds{task="sync"} `,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(out, `background_task_last_success_timestamp_seconds{task="failing"}`) {
+		t.Error("a failing task has a success time")
+	}
+}

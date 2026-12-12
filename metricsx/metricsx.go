@@ -11,6 +11,7 @@
 //     http_request_duration_seconds{route,method}, a VictoriaMetrics histogram (vmrange buckets,
 //     histogram_quantile works on it));
 //   - Postgres: Pool(name, pool) — db_pool_* of pgxpool's statistics;
+//   - background tasks: TaskDone(ctx, task, err) after every run — background_task_*;
 //   - its own metrics with github.com/VictoriaMetrics/metrics (metrics.GetOrCreateCounter(
 //     `money_imports_total{bank="kaspi"}`).Inc()): the default set is what Handler writes.
 //
@@ -104,6 +105,25 @@ func Pool(name string, pool *pgxpool.Pool) {
 		metrics.WriteCounterUint64(w, `db_pool_canceled_acquires_total{`+l+`}`, uint64(s.CanceledAcquireCount()))
 		metrics.WriteCounterFloat64(w, `db_pool_acquire_wait_seconds_total{`+l+`}`, s.AcquireDuration().Seconds())
 	})
+}
+
+// TaskDone records a run of a background task (a periodic sync, a cleanup):
+// background_task_runs_total{task,result="ok|error"} and, after a success,
+// background_task_last_success_timestamp_seconds{task} (alert when it gets old). A run cut short
+// by the shutdown (ctx cancelled) is not counted. task is a fixed name, e.g. "rates_sync".
+func TaskDone(ctx context.Context, task string, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	t := escape(task)
+	result := "ok"
+	if err != nil {
+		result = "error"
+	} else {
+		metrics.GetOrCreateGauge(`background_task_last_success_timestamp_seconds{task="`+t+`"}`, nil).
+			Set(float64(time.Now().Unix()))
+	}
+	metrics.GetOrCreateCounter(`background_task_runs_total{task="` + t + `",result="` + result + `"}`).Inc()
 }
 
 // routeKey: the context key of the *route that Routes fills for HTTP.
