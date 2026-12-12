@@ -13,6 +13,9 @@ Rules:
   imported by no other package, so a project without MCP never compiles it; and `sentryx` uses the
   Sentry SDK (`getsentry/sentry-go`, no transitive dependencies of note): `app.Main` reports the
   log's errors through it, so every service gets Sentry by setting `SENTRY_DSN`.
+  `metricsx` uses `VictoriaMetrics/metrics` (the text format, runtime/process metrics and
+  histograms VictoriaMetrics reads natively; deps `valyala/histogram`, `valyala/fastrand`): `app.Main`
+  serves the metrics of every service on `METRICS_ADDR`.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
@@ -20,6 +23,8 @@ Rules:
   it upgrades the older integer layout in place. Never change how versions are derived: projects'
   applied migrations would run again.
 - Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
+- Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
+  raw request: every value is a series of its own.
 - `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):
   the same files must work on both sides.
 - Release: commit, push, `git tag vX.Y.Z && git push --tags`; never move a tag.

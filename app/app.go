@@ -18,6 +18,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/grey0ne/go_utils/metricsx"
 	"github.com/grey0ne/go_utils/sentryx"
 )
 
@@ -33,7 +34,8 @@ const ExitUnknownCommand = 2
 
 // Main runs the command named by os.Args[1] (default "serve") and exits with 1 on an error, with
 // ExitUnknownCommand when there is no such command. With SENTRY_DSN set, the log's errors go to
-// Sentry too (package sentryx).
+// Sentry too (package sentryx). The "serve" command also serves the metrics on METRICS_ADDR
+// (package metricsx; default ":9090", "off" disables).
 func Main(commands map[string]Command) {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	reporting, err := sentryx.Init()
@@ -43,6 +45,9 @@ func Main(commands map[string]Command) {
 		log = slog.New(sentryx.NewHandler(log.Handler()))
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	if addr := metricsx.Addr(); addr != "" && (len(os.Args) < 2 || os.Args[1] == "serve") {
+		go metricsx.Serve(ctx, addr, log)
+	}
 	err = Run(ctx, log, commands, os.Args[1:])
 	stop()
 	code := 0
