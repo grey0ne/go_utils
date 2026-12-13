@@ -101,3 +101,61 @@
 @media (prefers-reduced-motion: reduce) {
   .shell-nav, .shell-backdrop, .shell[data-open] .shell-nav, .shell[data-open] .shell-backdrop { transition: none; }
 }
+
+/* ---- all projects: a button in the sidebar's head and a dialog of tiles ----
+
+   <button type="button" class="shell-apps-button" data-shell-apps aria-label="All projects" title="All projects"><span></span></button>
+   (in .shell-head, after the brand)
+   <dialog class="shell-apps" id="shell-apps" aria-labelledby="shell-apps-title">        (outside .shell)
+     <div class="shell-apps-head"><h2 id="shell-apps-title">Projects</h2>
+       <form method="dialog"><button class="shell-close" aria-label="Close">×</button></form></div>
+     <nav class="shell-apps-grid">
+       <a class="shell-app" href="https://x.example" aria-current="page"><img class="shell-app-icon" src="https://x.example/static/favicon.svg" alt="" loading="lazy"><span>X</span></a> …
+     </nav>
+   </dialog>
+   An icon that does not load becomes the name's first letter (shell.js). */
+.shell-head .shell-brand { margin-right: auto; }
+.shell-apps-button {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; flex: none;
+  border: 0; border-radius: 8px; background: none; color: var(--_muted); cursor: pointer;
+}
+.shell-apps-button:hover { background: var(--_hover); color: var(--_text); }
+.shell-apps-button span {
+  display: block; width: 18px; height: 18px;
+  background: radial-gradient(circle, currentColor 1.7px, transparent 2px) 0 0 / 6px 6px;
+}
+
+.shell-apps {
+  --_bg: var(--shell-bg, var(--surface, #fff));
+  --_border: var(--shell-border, var(--border, #e1e4ea));
+  --_text: var(--shell-text, var(--text, #1d2330));
+  --_muted: var(--shell-muted, var(--muted, #6b7385));
+  --_hover: var(--shell-hover, var(--bg, #f6f7f9));
+  --_accent: var(--shell-accent, var(--accent, #2f6fed));
+  width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1rem 1.25rem 1.25rem;
+  border: 1px solid var(--_border); border-radius: 14px; background: var(--_bg); color: var(--_text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+}
+.shell-apps::backdrop { background: rgb(0 0 0 / 0.45); }
+.shell-apps-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.75rem; }
+.shell-apps-head h2 { margin: 0; font-size: 1.05rem; }
+.shell-apps-head form { margin: 0; }
+.shell-apps .shell-close {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0;
+  border: 0; border-radius: 8px; background: none; color: var(--_text); font-size: 1.5rem; line-height: 1; cursor: pointer;
+}
+.shell-apps .shell-close:hover { background: var(--_hover); }
+.shell-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.5rem; }
+.shell-app {
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 0.9rem 0.5rem 0.75rem;
+  border: 1px solid transparent; border-radius: 12px; color: var(--_text); text-decoration: none; text-align: center; font-size: 0.9rem;
+}
+.shell-app:hover { background: var(--_hover); text-decoration: none; }
+.shell-app[aria-current="page"] { border-color: var(--_accent); background: var(--_hover); font-weight: 600; }
+.shell-app-icon, .shell-app-letter {
+  width: 3rem; height: 3rem; border-radius: 12px; object-fit: contain;
+}
+.shell-app-letter {
+  display: flex; align-items: center; justify-content: center; background: var(--_hover); border: 1px solid var(--_border);
+  color: var(--_muted); font-size: 1.3rem; font-weight: 700;
+}

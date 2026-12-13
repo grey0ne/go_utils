@@ -21,7 +21,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
-| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages (see below). |
+| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below). |
 
 ## Using it in a project
 
@@ -282,6 +282,12 @@ mux.Handle("GET /static/shell.js", httpx.ShellJS)
   <main class="shell-main">…</main>
 </div>
 ```
+
+All projects: a button in the sidebar's head (`.shell-apps-button`, `data-shell-apps`) opens a `<dialog
+id="shell-apps">` of tiles — each project's `/static/favicon.svg` (lazy; one that fails becomes the name's
+first letter) and name, the current one marked. The list is a setting of every project, `GREY_PROJECTS=
+Name|https://host,…` in `env.base`, read with `httpx.ParseProjects(setting, publicURL)` (the project on the
+service's own host is `Current`); without it the page has no button. Markup in `shell.css`.
 
 Colors come from the project's variables `--surface`, `--border`, `--text`, `--muted`, `--bg`, `--accent`
 (or `--shell-*` overrides); `--shell-width` sets the sidebar's width; `.shell-count` is a link's badge.

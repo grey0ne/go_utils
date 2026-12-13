@@ -44,6 +44,8 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
+    var apps = document.getElementById("shell-apps");
+    if (apps && apps.open) return; // the dialog closes first (natively)
     var r = document.querySelector("[data-shell][data-open]");
     if (r) { e.preventDefault(); setOpen(r, false, true); }
   });
@@ -52,7 +54,35 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-shell][data-open]"), function (r) { setOpen(r, false, false); });
   }
   if (wide.addEventListener) wide.addEventListener("change", function (e) { if (e.matches) closeAll(); });
+  // All projects: [data-shell-apps] opens the dialog #shell-apps (Escape and its form
+  // method="dialog" close it natively); a click outside its box closes it too.
+  document.addEventListener("click", function (e) {
+    var t = e.target instanceof Element ? e.target : null;
+    if (!t) return;
+    var dialog = document.getElementById("shell-apps");
+    if (!dialog || typeof dialog.showModal !== "function") return;
+    if (t.closest("[data-shell-apps]")) { if (!dialog.open) dialog.showModal(); return; } // icons load lazily: only now
+    if (t === dialog) { // the backdrop: the dialog itself outside its content box
+      var r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+    }
+  });
+  // A project's icon that does not load becomes its name's first letter.
+  function broken(img) {
+    var tile = img.closest(".shell-app");
+    var name = tile ? tile.textContent.trim() : "";
+    var letter = document.createElement("span");
+    letter.className = "shell-app-letter";
+    letter.setAttribute("aria-hidden", "true");
+    letter.textContent = name ? name.charAt(0).toUpperCase() : "·";
+    img.replaceWith(letter);
+  }
+  document.addEventListener("error", function (e) {
+    if (e.target instanceof HTMLImageElement && e.target.classList.contains("shell-app-icon")) broken(e.target);
+  }, true);
+
   // A page saved in the history (htmx, the back-forward cache) comes back closed.
-  document.addEventListener("htmx:beforeHistorySave", closeAll);
+  function closeApps() { var d = document.getElementById("shell-apps"); if (d && d.open) d.close(); }
+  document.addEventListener("htmx:beforeHistorySave", function () { closeAll(); closeApps(); });
   window.addEventListener("pagehide", closeAll);
 })();
