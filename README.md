@@ -21,7 +21,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
-| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below). |
+| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below). |
 
 ## Using it in a project
 
@@ -214,3 +214,39 @@ Tests: `go test ./...`; the database tests need a throwaway Postgres:
 docker run -d --rm --name test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16.15-alpine
 TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable' go test ./...
 ```
+
+## Combobox: options from the server as the user types
+
+For choices too many for a `<select>` (merchants, contacts…). `httpx.Combobox` serves `combobox.js` (no
+dependencies, WAI-ARIA combobox + listbox, delegated events: works on pages htmx swaps in, no texts of its
+own). The page gives the markup and the style; the form sends the hidden input:
+
+```html
+<script src="/static/combobox.js" defer></script>   <!-- mux.Handle("GET /static/combobox.js", httpx.Combobox) -->
+
+<span class="combobox" data-combobox data-url="/things/options" data-empty="Nothing found">
+  <input type="hidden" name="thing" value="{{.ThingID}}">
+  <input type="text" role="combobox" value="{{.ThingName}}" placeholder="Any" aria-label="Thing">
+  <ul role="listbox" hidden></ul>
+</span>
+```
+
+```go
+func (s *Server) handleThingOptions(w http.ResponseWriter, r *http.Request) {
+	things, err := s.store.SearchThings(r.Context(), userFrom(r.Context()).ID, httpx.OptionsQuery(r), 20)
+	…
+	opts := []httpx.Option{}
+	for _, t := range things {
+		opts = append(opts, httpx.Option{Value: t.ID, Label: t.Name, Hint: strconv.Itoa(t.Count)})
+	}
+	httpx.WriteOptions(w, opts) // {"options": [{"value", "label", "hint"}]}
+}
+```
+
+Focus shows the first options (`q=`), typing asks again after `data-delay` ms (default 200; the previous
+request is aborted). Arrows and Enter or the mouse choose: the hidden input gets the value and a bubbling
+`change` (an htmx form with `hx-trigger="change"` reloads); Enter never submits a half-typed text; Escape or
+leaving the field restores the chosen label; leaving it empty chooses `""`. Style hooks: the root gets
+`is-loading` during a request, the active option `aria-selected="true"`, its hint is a `<small>`, the
+"nothing found" line has the class `combobox-empty`. Labels are inserted as text, never HTML.
+
