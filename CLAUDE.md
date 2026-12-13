@@ -16,6 +16,8 @@ Rules:
   `metricsx` uses `VictoriaMetrics/metrics` (the text format, runtime/process metrics and
   histograms VictoriaMetrics reads natively; deps `valyala/histogram`, `valyala/fastrand`): `app.Main`
   serves the metrics of every service on `METRICS_ADDR`.
+  `busx` uses `coder/websocket` (no dependencies of its own), imported by no other package: the
+  client of the balancer's message bus (deploy's proxy, `bus.go`).
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
