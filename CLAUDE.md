@@ -21,6 +21,9 @@ Rules:
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
+- Every Go project uses `db.Service` for its database (connection, pool, metrics, migrations,
+  one-off commands) and the `db` error helpers: never a project-local Open/Migrate wrapper,
+  DATABASE_* parsing or SQLSTATE literal. Migrations run only in the `migrate` command.
 - `db.Migrate` records versions as file names without `.sql` in `schema_migrations (version text)`;
   it upgrades the older integer layout in place. Never change how versions are derived: projects'
   applied migrations would run again.
