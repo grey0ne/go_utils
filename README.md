@@ -16,8 +16,8 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `db` | `Open` (a small pool that waits for the database; `Options.MaxConns` wins over `pool_max_conns` in the URL; `Options.Schema`: the tables in a schema of their own, created when missing — a rewrite next to the old tables of a database), `Migrate` (the `*.sql` files of an `fs.FS` in name order, recorded in `schema_migrations`, under an advisory lock), SQLSTATE helpers. |
 | `fixtures` | Dev data from backend-independent JSON (`fixtures/*.json` of the project, the same format and SQL as django_utils' `load_fixtures`): `{"tables": [{"table": "…", "rows": [{…}]}]}`, upserted by primary key in one transaction, sequences moved past the explicit ids. Register `"load_fixtures": fixtures.Command(openPool)`; the deploy module's `pc load_fixtures` runs it (refused without `FIXTURES_DEV=1`). |
 | `dbtest` | `Pool(t, migrations)`: a migrated database in a schema of its own per test (`TEST_DATABASE_URL`, skipped without it). |
-| `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
-| `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
+| `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). `Account`: `Sub`, `Email`/`EmailVerified`, `Name`, `Username` (`preferred_username`: the optional public handle shared by the Grey projects, lowercase, may change), `Picture`. |
+| `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS); `Provider.Account` (with `Username`) is who signs in next. |
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
@@ -47,6 +47,7 @@ gid.Start(w, r, greyid.LoginState{Next: httpx.LocalPath(r.URL.Query().Get("next"
 // callback route
 acc, login, err := gid.Finish(w, r)   // errors.Is(err, greyid.ErrNoLogin / ErrDeclined / ErrFailed)
 // → the project's own user (by acc.Sub) and session, then redirect to login.Next
+// acc.Username: the user's Grey handle or "" (key users by acc.Sub: the handle may change)
 ```
 
 ## Localization (`i18n`)

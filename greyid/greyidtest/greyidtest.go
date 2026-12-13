@@ -5,7 +5,7 @@
 //	p := greyidtest.New(t, "money")
 //	gid := greyid.New(p.Config(srv.URL + "/complete/greyid/"))
 //	resp := get("/login/greyid/")                            // → Location: the authorize URL
-//	p.Account = greyid.Account{Sub: "sub-1", Email: "ann@example.com", EmailVerified: true}
+//	p.Account = greyid.Account{Sub: "sub-1", Email: "ann@example.com", EmailVerified: true, Username: "ann"}
 //	resp = get(p.Authorize(t, resp.Header.Get("Location")))  // the callback with a code
 package greyidtest
 
@@ -35,7 +35,8 @@ type Provider struct {
 	URL      string
 	ClientID string
 	Secret   string
-	// Account is who signs in at the next Authorize.
+	// Account is who signs in at the next Authorize; its Username is sent as preferred_username
+	// (left out when empty, as Grey ID does).
 	Account greyid.Account
 	// Expired, WrongIssuer, WrongNonce, BadSignature make the next token invalid that way.
 	Expired, WrongIssuer, WrongNonce, BadSignature bool
@@ -133,6 +134,9 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
 		"email": c.account.Email, "email_verified": c.account.EmailVerified,
 		"name": c.account.Name, "picture": c.account.Picture,
+	}
+	if c.account.Username != "" {
+		claims["preferred_username"] = c.account.Username
 	}
 	key := p.key
 	if p.Expired {

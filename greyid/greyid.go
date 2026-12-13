@@ -107,7 +107,12 @@ type Account struct {
 	Email         string
 	EmailVerified bool
 	Name          string
-	Picture       string
+	// Username is the user's public handle in the Grey projects (the preferred_username claim of
+	// the profile scope, which DefaultScope includes). Optional: "" when the user has not set one.
+	// Lowercase ([a-z0-9][a-z0-9_-]{2,31}) and unique at Grey ID, but the user may change or remove
+	// it, so key users by Sub and use it only to show and find them.
+	Username string
+	Picture  string
 }
 
 // LoginState is what the project carries through the sign-in.
@@ -306,6 +311,7 @@ func (c *Client) VerifyIDToken(ctx context.Context, idToken, nonce string) (Acco
 		Email         string   `json:"email"`
 		EmailVerified bool     `json:"email_verified"`
 		Name          string   `json:"name"`
+		Username      string   `json:"preferred_username"`
 		Picture       string   `json:"picture"`
 	}
 	if err := json.Unmarshal(payload, &claims); err != nil {
@@ -324,7 +330,7 @@ func (c *Client) VerifyIDToken(ctx context.Context, idToken, nonce string) (Acco
 		return Account{}, fmt.Errorf("%w: ID token without subject", ErrFailed)
 	}
 	return Account{Sub: claims.Sub, Email: claims.Email, EmailVerified: claims.EmailVerified,
-		Name: claims.Name, Picture: claims.Picture}, nil
+		Name: claims.Name, Username: claims.Username, Picture: claims.Picture}, nil
 }
 
 type audience []string

@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -63,7 +65,7 @@ func (a *app) start(t *testing.T) string {
 func TestSignIn(t *testing.T) {
 	p := greyidtest.New(t, "money")
 	a := newApp(t, p)
-	p.Account = greyid.Account{Sub: "sub-1", Email: "ann@example.com", EmailVerified: true, Name: "Ann"}
+	p.Account = greyid.Account{Sub: "sub-1", Email: "ann@example.com", EmailVerified: true, Name: "Ann", Username: "ann"}
 	a.get(t, p.Authorize(t, a.start(t)))
 	if a.err != nil || a.acc != p.Account || a.login.Next != "/after" || a.login.Data != "link:42" {
 		t.Fatalf("finish: %+v %+v %v", a.acc, a.login, a.err)
@@ -74,6 +76,28 @@ func TestSignIn(t *testing.T) {
 	a.get(t, callback)
 	if !errors.Is(a.err, greyid.ErrNoLogin) {
 		t.Fatalf("replay: %v", a.err)
+	}
+}
+
+// The username comes from preferred_username, which the profile scope of the default request
+// brings; a user without one has none.
+func TestUsername(t *testing.T) {
+	p := greyidtest.New(t, "terra")
+	a := newApp(t, p)
+	authorize := a.start(t)
+	u, _ := url.Parse(authorize)
+	if scope := strings.Fields(u.Query().Get("scope")); !slices.Contains(scope, "profile") {
+		t.Fatalf("scope without profile: %v", scope)
+	}
+	p.Account = greyid.Account{Sub: "sub-2", Name: "Bob", Username: "bob_42"}
+	a.get(t, p.Authorize(t, authorize))
+	if a.err != nil || a.acc.Username != "bob_42" {
+		t.Fatalf("with a username: %+v %v", a.acc, a.err)
+	}
+	p.Account.Username = ""
+	a.get(t, p.Authorize(t, a.start(t)))
+	if a.err != nil || a.acc.Username != "" || a.acc.Sub != "sub-2" {
+		t.Fatalf("without a username: %+v %v", a.acc, a.err)
 	}
 }
 
