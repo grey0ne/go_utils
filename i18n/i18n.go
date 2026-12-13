@@ -1,6 +1,7 @@
 // Package i18n localizes the server-rendered (htmx) pages: message catalogs in the format of the
 // frontends' next-intl (messages/<lang>.json, nested keys, ICU {arg} / plural / select), the
-// language of a request (cookie, then Accept-Language), template functions and a language switch.
+// language of a request (cookie, then Accept-Language; or the path's prefix, see Prefixes),
+// template functions and a language switch.
 package i18n
 
 import (
@@ -325,6 +326,9 @@ func (l *Localizer) Funcs() template.FuncMap {
 		"thtml": l.HTML,
 		"lang":  l.Lang,
 		"langs": l.b.Langs,
+		// The language in the path (PrefixMiddleware): {{lpath "/topics/x"}}, {{range alternates .Path}}.
+		"lpath":      l.Path,
+		"alternates": l.b.Alternates,
 	}
 }
 

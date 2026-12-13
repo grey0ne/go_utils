@@ -18,7 +18,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `dbtest` | `Pool(t, migrations)`: a migrated database in a schema of its own per test (`TEST_DATABASE_URL`, skipped without it). |
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS). |
-| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs`, a language switch, `Check` for the tests. |
+| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below). |
@@ -92,6 +92,31 @@ The switch sets the cookie and redirects to `next` (htmx: `HX-Redirect`, a full 
 `lang` removes the cookie (the browser's language again). In the tests: `bundle.Check()` (missing
 and extra keys, other arguments, plural categories of the language) and
 `Options.OnMissing: func(lang, key string) { t.Errorf(…) }` while rendering the pages.
+
+**The language in the path** (a site moved from a next-intl frontend with `localePrefix:
+'as-needed'` keeps its URLs): `PrefixMiddleware` instead of `Middleware`. The default language has
+no prefix (`/topics/x`), the others theirs (`/ru/topics/x`); the prefix is stripped before the
+routes (one route per page), `/en/x` redirects to `/x`, and with `Detect` a path without a prefix
+redirects to the preferred language (the cookie, then `Accept-Language`; GET/HEAD only). The page's
+language is remembered in the cookie (next-intl's `NEXT_LOCALE`). `Skip` paths (static files,
+sign-in, API) are left as they are.
+
+```go
+handler := bundle.PrefixMiddleware(i18n.Prefixes{
+	Cookie: i18n.Cookie{Name: "NEXT_LOCALE", Secure: true},
+	Detect: true,
+	Skip:   i18n.SkipPrefixes("/static/", "/health", "/login", "/complete", "/logout"),
+})(mux)
+```
+
+```html
+<a href="{{lpath "/topics/x"}}">…</a>          <!-- /topics/x in English, /ru/topics/x in Russian -->
+<link rel="canonical" href="{{$.Origin}}{{lpath .Path}}">
+{{range alternates .Path}}<link rel="alternate" hreflang="{{.Lang}}" href="{{$.Origin}}{{.Path}}">{{end}}
+{{range alternates .Path}}<a href="{{.Path}}" hreflang="{{.Lang}}">{{.Lang}}</a>{{end}}   <!-- the switch: plain links -->
+```
+
+`Split`, `Path`, `Alternates` do the same in Go (sitemaps, redirects).
 
 ## Error pages (`httpx.ErrorPages`)
 
