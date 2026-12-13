@@ -1,0 +1,103 @@
+/* The navigation shell of the Grey projects (httpx.ShellCSS, with shell.js): a sidebar on wide
+   screens; on narrow ones (< 900px) a top bar with a burger that opens the same sidebar as a drawer
+   over a backdrop. Markup (texts and links are the page's):
+
+   <div class="shell" data-shell>
+     <header class="shell-bar">
+       <button type="button" class="shell-burger" data-shell-toggle aria-controls="shell-nav" aria-expanded="false" aria-label="Menu"><span></span></button>
+       <a class="shell-brand" href="/">Name</a>
+     </header>
+     <aside class="shell-nav" id="shell-nav" aria-label="Navigation">
+       <div class="shell-head"><a class="shell-brand" href="/">Name</a>
+         <button type="button" class="shell-close" data-shell-close aria-label="Close menu">×</button></div>
+       <div class="shell-extra">…a switch, a search…</div>              (optional)
+       <nav class="shell-links"><a href="/x" aria-current="page">X</a> <span class="shell-section">Admin</span> …</nav>
+       <div class="shell-foot"><span class="shell-user">Name</span> <form …><button class="link">Sign out</button></form></div>
+     </aside>
+     <div class="shell-backdrop" data-shell-close></div>
+     <main class="shell-main">…</main>
+   </div>
+
+   Colors come from the page's variables: --surface, --border, --text, --muted, --bg, --accent
+   (override with --shell-bg, --shell-border, --shell-text, --shell-muted, --shell-hover,
+   --shell-accent); --shell-width is the sidebar's width. A link's badge: <span class="shell-count">. */
+
+.shell {
+  --_bg: var(--shell-bg, var(--surface, #fff));
+  --_border: var(--shell-border, var(--border, #e1e4ea));
+  --_text: var(--shell-text, var(--text, #1d2330));
+  --_muted: var(--shell-muted, var(--muted, #6b7385));
+  --_hover: var(--shell-hover, var(--bg, #f6f7f9));
+  --_accent: var(--shell-accent, var(--accent, #2f6fed));
+  --_width: var(--shell-width, 15rem);
+  display: grid;
+  grid-template-columns: var(--_width) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.shell-bar, .shell-close, .shell-backdrop { display: none; }
+.shell-main { min-width: 0; }
+
+.shell-nav {
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 0.75rem; padding: 0.9rem 0.75rem;
+  background: var(--_bg); border-right: 1px solid var(--_border); color: var(--_text);
+  box-sizing: border-box;
+}
+.shell-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0 0.5rem; min-height: 2.25rem; }
+.shell-brand { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 700; font-size: 1.1rem; color: var(--_text); text-decoration: none; }
+.shell-brand:hover { text-decoration: none; }
+.shell-extra { padding: 0 0.25rem; display: grid; gap: 0.5rem; }
+.shell-extra form { margin: 0; }
+
+.shell-links { display: flex; flex-direction: column; gap: 0.1rem; }
+.shell-links a {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding: 0.45rem 0.6rem; border-radius: 6px; color: var(--_muted); text-decoration: none;
+}
+.shell-links a:hover { color: var(--_text); background: var(--_hover); text-decoration: none; }
+.shell-links a[aria-current="page"] { color: var(--_text); background: var(--_hover); font-weight: 600; box-shadow: inset 3px 0 0 var(--_accent); }
+.shell-section { margin: 0.75rem 0.6rem 0.2rem; color: var(--_muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.shell-count { min-width: 1.3em; padding: 0 0.35em; border-radius: 999px; background: var(--danger, #c23a2b); color: var(--_bg); font-size: 0.75rem; font-weight: 700; text-align: center; }
+
+.shell-foot { margin-top: auto; display: grid; gap: 0.35rem; padding: 0.75rem 0.6rem 0; border-top: 1px solid var(--_border); font-size: 0.9rem; }
+.shell-foot form { margin: 0; }
+.shell-user { color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- narrow screens: a top bar and the sidebar as a drawer ---- */
+@media (max-width: 899.98px) {
+  .shell { display: block; }
+  .shell-bar {
+    position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 0.5rem;
+    padding: 0.4rem 0.75rem; background: var(--_bg); border-bottom: 1px solid var(--_border);
+  }
+  .shell-burger, .shell-close {
+    display: inline-flex; align-items: center; justify-content: center; width: 2.5rem; height: 2.5rem; padding: 0;
+    border: 0; border-radius: 8px; background: none; color: var(--_text); font-size: 1.5rem; line-height: 1; cursor: pointer;
+  }
+  .shell-burger:hover, .shell-close:hover { background: var(--_hover); }
+  .shell-burger span, .shell-burger span::before, .shell-burger span::after {
+    display: block; width: 1.25rem; height: 2px; border-radius: 1px; background: currentColor; content: "";
+  }
+  .shell-burger span { position: relative; }
+  .shell-burger span::before { position: absolute; top: -6px; }
+  .shell-burger span::after { position: absolute; top: 6px; }
+
+  .shell-nav {
+    position: fixed; z-index: 50; top: 0; bottom: 0; left: 0; width: min(18rem, 85vw); height: auto;
+    border-right: 1px solid var(--_border); box-shadow: 0 0 24px rgb(0 0 0 / 0.2);
+    transform: translateX(-100%); visibility: hidden; transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .shell[data-open] .shell-nav { transform: none; visibility: visible; transition: transform 0.2s ease; }
+  .shell-head { padding-right: 0; }
+  .shell-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.4);
+    opacity: 0; visibility: hidden; transition: opacity 0.2s ease, visibility 0s linear 0.2s;
+  }
+  .shell[data-open] .shell-backdrop { opacity: 1; visibility: visible; transition: opacity 0.2s ease; }
+  html:has(.shell[data-open]) { overflow: hidden; }
+  .shell-links a { padding: 0.6rem 0.6rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shell-nav, .shell-backdrop, .shell[data-open] .shell-nav, .shell[data-open] .shell-backdrop { transition: none; }
+}

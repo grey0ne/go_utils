@@ -21,7 +21,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
-| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below). |
+| `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages (see below). |
 
 ## Using it in a project
 
@@ -249,4 +249,40 @@ request is aborted). Arrows and Enter or the mouse choose: the hidden input gets
 leaving the field restores the chosen label; leaving it empty chooses `""`. Style hooks: the root gets
 `is-loading` during a request, the active option `aria-selected="true"`, its hint is a `<small>`, the
 "nothing found" line has the class `combobox-empty`. Labels are inserted as text, never HTML.
+
+## Navigation shell: a sidebar, a burger on phones
+
+The pages of the projects share one navigation: a sidebar on wide screens (≥ 900 px; the brand, an optional
+block such as a switch or a search, the sections, the user and sign-out at the bottom) and, on narrow ones, a
+top bar with a burger that opens the same sidebar as a drawer over a backdrop (closed by ×, the backdrop,
+Escape, a link or a wider window; the rest of the page is inert while it is open). `httpx.ShellCSS` and
+`httpx.ShellJS` serve `shell.css` and `shell.js`; the markup is described at the top of `shell.css`:
+
+```go
+mux.Handle("GET /static/shell.css", httpx.ShellCSS)
+mux.Handle("GET /static/shell.js", httpx.ShellJS)
+```
+
+```html
+<link rel="stylesheet" href="/static/shell.css">   <!-- before the project's own stylesheet -->
+<script src="/static/shell.js" defer></script>
+
+<div class="shell" data-shell>
+  <header class="shell-bar">
+    <button type="button" class="shell-burger" data-shell-toggle aria-controls="shell-nav" aria-expanded="false" aria-label="Меню"><span></span></button>
+    <a class="shell-brand" href="/">Name</a>
+  </header>
+  <aside class="shell-nav" id="shell-nav" aria-label="Разделы">
+    <div class="shell-head"><a class="shell-brand" href="/">Name</a>
+      <button type="button" class="shell-close" data-shell-close aria-label="Закрыть меню">×</button></div>
+    <nav class="shell-links"><a href="/" aria-current="page">…</a> <span class="shell-section">…</span> …</nav>
+    <div class="shell-foot"><span class="shell-user">…</span> <form method="post" action="/logout">…</form></div>
+  </aside>
+  <div class="shell-backdrop" data-shell-close></div>
+  <main class="shell-main">…</main>
+</div>
+```
+
+Colors come from the project's variables `--surface`, `--border`, `--text`, `--muted`, `--bg`, `--accent`
+(or `--shell-*` overrides); `--shell-width` sets the sidebar's width; `.shell-count` is a link's badge.
 
