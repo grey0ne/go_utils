@@ -26,6 +26,11 @@ type Options struct {
 	// Wait: how long to wait for the database to accept connections (default 60s: in dev
 	// compose the server may start before Postgres).
 	Wait time.Duration
+	// Schema: the service's tables live in this schema of the database (search_path), created
+	// when missing. Two generations of a service can share a database this way (a rewrite next to
+	// the old one's tables in public, which it reads as public.<table>). Empty: the URL's
+	// search_path (public by default).
+	Schema string
 }
 
 // Open creates the pool and waits until the database answers.
@@ -40,6 +45,9 @@ func Open(ctx context.Context, databaseURL string, opts Options) (*pgxpool.Pool,
 	if opts.Name != "" {
 		cfg.ConnConfig.RuntimeParams["application_name"] = opts.Name
 	}
+	if opts.Schema != "" {
+		cfg.ConnConfig.RuntimeParams["search_path"] = pgx.Identifier{opts.Schema}.Sanitize()
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect to database: %w", err)
@@ -49,6 +57,12 @@ func Open(ctx context.Context, databaseURL string, opts Options) (*pgxpool.Pool,
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err = pool.Ping(pingCtx)
 		cancel()
+		if err == nil && opts.Schema != "" {
+			if _, err = pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{opts.Schema}.Sanitize()); err != nil {
+				pool.Close()
+				return nil, fmt.Errorf("create schema %s: %w", opts.Schema, err)
+			}
+		}
 		if err == nil {
 			return pool, nil
 		}

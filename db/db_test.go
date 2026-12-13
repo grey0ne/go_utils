@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -58,4 +59,47 @@ func TestMigrateLegacyTable(t *testing.T) {
 	if err != nil || !slices.Equal(applied, []string{"002_more"}) {
 		t.Fatalf("legacy: %v %v", applied, err)
 	}
+}
+
+// A service in a schema of its own: created on Open, its migrations and tables there, the
+// tables of public still reachable by their qualified names.
+func TestSchema(t *testing.T) {
+	ctx := context.Background()
+	url := dbtest.URL(t)
+	schema := "svc_" + strings.ToLower(strings.NewReplacer("/", "_", "-", "_").Replace(t.Name()))
+	admin, err := db.Open(ctx, url, db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	t.Cleanup(func() { _, _ = admin.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+schema+` CASCADE`) })
+
+	pool, err := db.Open(ctx, url, db.Options{Schema: schema})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	migrations := fstest.MapFS{"0001_init.sql": {Data: []byte(`CREATE TABLE items (id int PRIMARY KEY)`)}}
+	if _, err := db.Migrate(ctx, pool, migrations); err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	rows, err := admin.Query(ctx, `SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY 1`, schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var n string
+		_ = rows.Scan(&n)
+		tables = append(tables, n)
+	}
+	if !slices.Equal(tables, []string{"items", "schema_migrations"}) {
+		t.Fatalf("tables of %s: %v", schema, tables)
+	}
+	// Opening again: the schema exists, nothing fails.
+	again, err := db.Open(ctx, url, db.Options{Schema: schema})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Close()
 }
