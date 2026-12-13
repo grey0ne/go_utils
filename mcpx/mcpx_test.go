@@ -102,7 +102,7 @@ func TestHandler(t *testing.T) {
 	if resp.StatusCode != 401 || resp.Header.Get("WWW-Authenticate") != `Bearer realm="test"` {
 		t.Errorf("no token: %d %v", resp.StatusCode, resp.Header)
 	}
-	if got := ClaudeCommand("money", "https://m/mcp", "t_x"); got != `claude mcp add --transport http money https://m/mcp --header "Authorization: Bearer t_x"` {
+	if got := ClaudeCommand("money", "https://m/mcp", "t_x"); got != `claude mcp add --scope user --transport http money https://m/mcp --header "Authorization: Bearer t_x"` {
 		t.Errorf("command: %s", got)
 	}
 }

@@ -81,7 +81,8 @@ var (
 	Destructive = &mcp.ToolAnnotations{IdempotentHint: true}
 )
 
-// ClaudeCommand is the command that connects Claude Code to the endpoint, for the tokens page.
+// ClaudeCommand is the command that connects Claude Code to the endpoint, for the tokens page:
+// in the user scope, so the server is available in every directory, not only the current one.
 func ClaudeCommand(name, url, token string) string {
-	return "claude mcp add --transport http " + name + " " + url + ` --header "Authorization: Bearer ` + token + `"`
+	return "claude mcp add --scope user --transport http " + name + " " + url + ` --header "Authorization: Bearer ` + token + `"`
 }
