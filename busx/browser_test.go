@@ -1,6 +1,7 @@
 package busx
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -103,5 +104,21 @@ func TestBrowserClient(t *testing.T) {
 	out, err := exec.Command(node, "--test", "bus_test.mjs").CombinedOutput()
 	if err != nil {
 		t.Fatalf("node --test bus_test.mjs: %v\n%s", err, out)
+	}
+}
+
+func TestAuthCheckHandlerError(t *testing.T) {
+	h := AuthCheckHandler(func(r *http.Request, channel string) (bool, error) {
+		if channel == "money.down" {
+			return false, errors.New("database down")
+		}
+		return channel == "money.ok", nil
+	})
+	for channel, want := range map[string]int{"money.ok": 204, "money.no": 403, "money.down": 503, "Bad": 400} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/bus/auth?channel="+channel, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d, want %d", channel, rec.Code, want)
+		}
 	}
 }

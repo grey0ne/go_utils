@@ -44,6 +44,13 @@ func ValidChannel(name string) bool {
 //
 // Channel names are full (with the project's namespace) and never secret: allow is the only guard.
 func AuthHandler(allow func(r *http.Request, channel string) bool) http.Handler {
+	return AuthCheckHandler(func(r *http.Request, channel string) (bool, error) { return allow(r, channel), nil })
+}
+
+// AuthCheckHandler is AuthHandler for a check that can fail (its database): an error answers 503,
+// which the balancer reports to the browser as "unavailable" (retried later), not as "forbidden"
+// (final). The error is not shown; log it in check.
+func AuthCheckHandler(check func(r *http.Request, channel string) (bool, error)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -56,11 +63,15 @@ func AuthHandler(allow func(r *http.Request, channel string) bool) http.Handler 
 			http.Error(w, "invalid channel", http.StatusBadRequest)
 			return
 		}
-		if !allow(r, channel) {
+		allowed, err := check(r, channel)
+		switch {
+		case err != nil:
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		case !allowed:
 			http.Error(w, "forbidden", http.StatusForbidden)
-			return
+		default:
+			w.WriteHeader(http.StatusNoContent)
 		}
-		w.WriteHeader(http.StatusNoContent)
 	})
 }
 
