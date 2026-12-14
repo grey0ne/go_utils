@@ -165,7 +165,9 @@ func (b *Bundle) PrefixMiddleware(pre Prefixes) httpx.Middleware {
 			lang, rest := b.Split(r.URL.Path)
 			switch {
 			case lang == b.def:
-				b.remember(w, r, pre.Cookie, lang)
+				// The default language chosen explicitly (the switch's "/en/x"): remembered even
+				// without a cookie, so Suggest stops offering another.
+				b.choose(w, r, pre.Cookie, lang)
 				redirect(w, r, rest, http.StatusMovedPermanently)
 				return
 			case lang != "":
@@ -226,6 +228,13 @@ func (b *Bundle) serve(w http.ResponseWriter, r *http.Request, next http.Handler
 	next.ServeHTTP(w, r.WithContext(WithLocalizer(r.Context(), l)))
 }
 
+// choose sets the cookie to lang unless it holds it already.
+func (b *Bundle) choose(w http.ResponseWriter, r *http.Request, c Cookie, lang string) {
+	if b.chosen(r, c) != lang {
+		b.setCookie(w, c, lang)
+	}
+}
+
 // remember sets the cookie to the language of the page when it holds another one; a request with
 // no cookie and the default language gets none (no Set-Cookie on most anonymous pages).
 func (b *Bundle) remember(w http.ResponseWriter, r *http.Request, c Cookie, lang string) {
@@ -236,6 +245,10 @@ func (b *Bundle) remember(w http.ResponseWriter, r *http.Request, c Cookie, lang
 	if cur == lang || (cur == "" && lang == b.def) {
 		return
 	}
+	b.setCookie(w, c, lang)
+}
+
+func (b *Bundle) setCookie(w http.ResponseWriter, c Cookie, lang string) {
 	http.SetCookie(w, &http.Cookie{Name: c.name(), Value: lang, Path: "/", Domain: c.Domain, MaxAge: 365 * 24 * 3600,
 		HttpOnly: true, Secure: c.Secure, SameSite: http.SameSiteLaxMode})
 }

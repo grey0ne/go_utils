@@ -118,8 +118,12 @@ func TestPrefixMiddleware(t *testing.T) {
 	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/topics/x?a=1" || setCookie(w) != "en" || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("/en/topics/x: %d %q cookie %q cache %q", w.Code, w.Header().Get("Location"), setCookie(w), w.Header().Get("Cache-Control"))
 	}
-	if w := do(h, "GET", "/en"); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/" {
-		t.Errorf("/en: %d %q", w.Code, w.Header().Get("Location"))
+	// …a first visit too: the choice is explicit (Suggest stops offering another language).
+	if w := do(h, "GET", "/en"); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/" || setCookie(w) != "en" {
+		t.Errorf("/en: %d %q cookie %q", w.Code, w.Header().Get("Location"), setCookie(w))
+	}
+	if w := do(h, "GET", "/en", "Cookie", "NEXT_LOCALE=en"); setCookie(w) != "" {
+		t.Errorf("/en with the cookie: Set-Cookie %q", setCookie(w))
 	}
 
 	// No prefix: the browser's language never redirects (crawlers send Accept-Language too)…
