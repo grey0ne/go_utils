@@ -4,6 +4,7 @@ import (
 	"context"
 	"html/template"
 	"net/http"
+	"strconv"
 )
 
 // FieldType: how a column is shown and edited.
@@ -57,20 +58,54 @@ type Row struct {
 	Values map[string]any
 }
 
-// Action is a button of a record: a change the generic form cannot make (cancel a game, merge
-// accounts). Run gets the row's key and, with Input, what was typed.
+// Action is a button of a record (Table.Actions) or of the index (Admin.Actions): a change the
+// generic form cannot make (cancel a game, merge accounts, start a sync). Its Fields are the inputs
+// sent with it, checked as the form's (a required one is neither Null nor Default).
 type Action struct {
-	// Name: the path segment (/admin/<table>/<key>/action/<name>).
+	// Name: the path segment (/admin/<table>/<key>/action/<name>; the index: the form's "action").
 	Name  string
 	Title string
 	// Confirm: the question asked before (none: no question).
 	Confirm string
-	// Input: the label of a text input sent with the action ("": none).
-	Input string
-	// Allowed: the action is offered for the row (nil: always).
+	// Fields: the inputs of the action (Text, Int, Float, Bool, Select, FK with its combobox, Time).
+	Fields []Field
+	// Done: the message after it ran (default "Готово.").
+	Done string
+	// Allowed: the action is offered for the row (nil: always; not used on the index).
 	Allowed func(Row) bool
-	// Run makes the change; an *Error is shown on the record, another error is a server error.
-	Run func(ctx context.Context, key, input string) error
+	// Run makes the change (key: the row's, "" on the index); an *Error is shown on the page,
+	// another error is a server error.
+	Run func(ctx context.Context, key string, in Input) error
+}
+
+// Input is what the form of an action sent, checked by its Fields (nil: empty and Null).
+type Input map[string]*string
+
+// String is a value as text ("" for none).
+func (in Input) String(name string) string {
+	if v := in[name]; v != nil {
+		return *v
+	}
+	return ""
+}
+
+// Int is an Int or FK value (0 for none).
+func (in Input) Int(name string) int64 {
+	n, _ := strconv.ParseInt(in.String(name), 10, 64)
+	return n
+}
+
+// Bool is a Bool value.
+func (in Input) Bool(name string) bool { return in.String(name) == "true" }
+
+// Related is a table listed on a record's page: its rows whose Column is the record's key (the
+// first 20; links to all of them and to a new one prefilled).
+type Related struct {
+	// Table: the Name of a table of the same Admin; Column: its column pointing to the record.
+	Table, Column string
+	Title         string
+	// Delete: each row has a delete button returning to the record.
+	Delete bool
 }
 
 // Error is a refusal shown to the administrator (a form, an action, the database's constraint).
@@ -109,6 +144,7 @@ type Table struct {
 	NoEdit   bool
 	NoDelete bool
 	Actions  []Action
+	Related  []Related
 	// Extra: a part of the record page under the form (the project's own forms), or "".
 	Extra func(r *http.Request, row Row) (template.HTML, error)
 }

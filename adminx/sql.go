@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,13 +111,20 @@ func (t *Table) where(q query) (string, []any) {
 	var conds []string
 	var args []any
 	arg := func(v any) string { args = append(args, v); return "$" + strconv.Itoa(len(args)) }
-	for _, name := range t.Filters {
-		v, ok := q.Filters[name]
-		if !ok || v == "" {
+	names := make([]string, 0, len(q.Filters))
+	for name := range q.Filters {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		v := q.Filters[name]
+		if v == "" {
 			continue
 		}
 		f, ok := t.Field(name)
 		if !ok || f.Expr != "" {
+			// Not a column of the description (a Related misdescribed): nothing, never everything.
+			conds = append(conds, "false")
 			continue
 		}
 		switch f.Type {

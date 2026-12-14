@@ -1,7 +1,7 @@
 /* adminx: the administration (tables, filters, forms). Colors from the project's variables
    (--text, --muted, --border, --surface, --accent, --danger, --success), with fallbacks. */
-.adminx { --_text: var(--text, #1d2330); --_muted: var(--muted, #6b7385); --_line: var(--border, #e1e4ea);
-  --_paper: var(--surface, #fff); --_accent: var(--accent, #2f6fed); --_danger: var(--danger, #c23a2b); --_ok: var(--success, #2ea043);
+.adminx { --_text: var(--text, #1d2330); --_muted: var(--muted, #6b7385); --_line: var(--border, var(--line, #e1e4ea));
+  --_paper: var(--surface, var(--paper, #fff)); --_accent: var(--accent, #2f6fed); --_danger: var(--danger, #c23a2b); --_ok: var(--success, #2ea043);
   max-width: 1400px; margin: 0 auto; padding: 1rem; background: var(--_paper); border-radius: 8px; color: var(--_text); }
 .adminx h1 { margin: .25rem 0 .75rem; }
 .adminx-crumbs, .adminx-muted { color: var(--_muted); font-size: .9em; }
@@ -52,3 +52,5 @@
 .combobox li[aria-selected=true] { background: color-mix(in srgb, var(--_accent) 12%, transparent); }
 .combobox li small { color: var(--_muted); margin-left: 6px; }
 .combobox .combobox-empty { color: var(--_muted); cursor: default; }
+.adminx td:first-child, .adminx th:first-child { white-space: nowrap; }
+.adminx-actions .adminx-field { min-width: 12rem; }

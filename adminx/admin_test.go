@@ -51,6 +51,14 @@ func newFixture(t *testing.T) *fixture {
 	f.admin = &Admin{DB: f.pool, Base: "/admin",
 		ImageURL: func(v string) string { return "https://media.example/" + v },
 		Links:    []Link{{"Отчёт", "/admin/report"}},
+		Actions: []Action{{Name: "reset", Title: "Сбросить", Done: "Сброшено.", Fields: []Field{{Name: "n", Title: "Сколько", Type: Int}},
+			Run: func(_ context.Context, key string, in Input) error {
+				if in.Int("n") > 10 {
+					return &Error{"Слишком много"}
+				}
+				f.ran = append(f.ran, fmt.Sprintf("reset%q:%d", key, in.Int("n")))
+				return nil
+			}}},
 		Page: func(w http.ResponseWriter, r *http.Request, p Page) {
 			if p.Status != 0 {
 				w.WriteHeader(p.Status)
@@ -62,17 +70,20 @@ func newFixture(t *testing.T) *fixture {
 				Fields: []Field{{Name: "name", Title: "Имя", Type: Text}, {Name: "email", Title: "Почта", Type: Text}},
 				List:   []string{"name", "email"}, Search: []string{"name", "email"}, LinkSQL: `'/owner/' || id`,
 				Actions: []Action{
-					{Name: "shout", Title: "Крикнуть", Input: "Что", Run: func(_ context.Context, key, input string) error {
-						if input == "нельзя" {
-							return &Error{"Так нельзя"}
-						}
-						f.ran = append(f.ran, key+":"+input)
-						return nil
-					}},
-					{Name: "hidden", Title: "Скрытое", Allowed: func(Row) bool { return false }, Run: func(context.Context, string, string) error {
+					{Name: "shout", Title: "Крикнуть", Done: "Крикнули.", Fields: []Field{{Name: "what", Title: "Что", Type: Text},
+						{Name: "item", Title: "Вещь", Type: FK, Ref: "items", Null: true}},
+						Run: func(_ context.Context, key string, in Input) error {
+							if in.String("what") == "нельзя" {
+								return &Error{"Так нельзя"}
+							}
+							f.ran = append(f.ran, fmt.Sprintf("%s:%s:%d", key, in.String("what"), in.Int("item")))
+							return nil
+						}},
+					{Name: "hidden", Title: "Скрытое", Allowed: func(Row) bool { return false }, Run: func(context.Context, string, Input) error {
 						return errors.New("never")
 					}},
 				},
+				Related: []Related{{Table: "items", Column: "owner_id", Title: "Вещи владельца", Delete: true}},
 				Extra: func(r *http.Request, row Row) (template.HTML, error) {
 					return template.HTML("<p class=extra>свой блок " + template.HTMLEscapeString(row.Key) + "</p>"), nil
 				}},
@@ -221,15 +232,23 @@ func TestRecordFormsAndActions(t *testing.T) {
 
 	// Actions: offered when allowed, their refusal on the record, the extra part.
 	_, body = f.do("GET", "/admin/owners/1/", nil)
-	has(t, body, `action="/admin/owners/1/action/shout"`, "Что", "свой блок 1", `href="/owner/1"`)
+	has(t, body, `action="/admin/owners/1/action/shout"`, "Что", `name="what"`, `data-url="/admin/items/options"`, "свой блок 1", `href="/owner/1"`,
+		"Вещи владельца", `href="/admin/items/new?owner_id=1"`)
 	if strings.Contains(body, "Скрытое") {
 		t.Error("a disallowed action is offered")
 	}
-	resp, _ = f.do("POST", "/admin/owners/1/action/shout", url.Values{"input": {" привет "}})
-	if resp.StatusCode != http.StatusSeeOther || len(f.ran) != 1 || f.ran[0] != "1:привет" {
+	resp, _ = f.do("POST", "/admin/owners/1/action/shout", url.Values{"what": {" привет "}, "item": {"1"}})
+	if resp.StatusCode != http.StatusSeeOther || len(f.ran) != 1 || f.ran[0] != "1:привет:1" {
 		t.Fatalf("action: %d %v", resp.StatusCode, f.ran)
 	}
-	resp, body = f.do("POST", "/admin/owners/1/action/shout", url.Values{"input": {"нельзя"}})
+	_, body = f.do("GET", resp.Header.Get("Location"), nil)
+	has(t, body, "Крикнули.")
+	resp, body = f.do("POST", "/admin/owners/1/action/shout", url.Values{"what": {""}})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("an action without its required input: %d", resp.StatusCode)
+	}
+	has(t, body, "Что: Обязательное поле")
+	resp, body = f.do("POST", "/admin/owners/1/action/shout", url.Values{"what": {"нельзя"}})
 	if resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("refused action: %d", resp.StatusCode)
 	}
@@ -281,5 +300,42 @@ func TestParseTime(t *testing.T) {
 	}
 	if _, err := ParseTime("вчера"); err == nil {
 		t.Error("garbage parsed")
+	}
+}
+
+func TestRelatedAndIndexActions(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`INSERT INTO owners (name, email) VALUES ('Анна', 'ann@example.com'), ('Борис', 'bob@example.com')`)
+	f.exec(`INSERT INTO items (owner_id, title) SELECT 1, 'вещь ' || i FROM generate_series(1, 25) i`)
+	f.exec(`INSERT INTO items (owner_id, title) VALUES (2, 'чужая')`)
+
+	_, body := f.do("GET", "/admin/owners/1/", nil)
+	has(t, body, "Вещи владельца <span class=\"adminx-muted\">25</span>", "Все (25)", `action="/admin/items/25/delete"`)
+	if strings.Contains(body, "чужая") {
+		t.Error("a related row of another record")
+	}
+	resp, _ := f.do("POST", "/admin/items/25/delete", url.Values{"next": {"/admin/owners/1/"}})
+	if loc := resp.Header.Get("Location"); loc != "/admin/owners/1/?done=deleted" {
+		t.Errorf("delete of a related row returns to %s", loc)
+	}
+
+	_, body = f.do("GET", "/admin", nil)
+	has(t, body, "Действия", `name="action" value="reset"`, `name="n"`)
+	resp, _ = f.do("POST", "/admin", url.Values{"action": {"reset"}, "n": {"3"}})
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/admin?done=a.reset" {
+		t.Fatalf("index action: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	_, body = f.do("GET", "/admin?done=a.reset", nil)
+	has(t, body, "Сброшено.")
+	resp, body = f.do("POST", "/admin", url.Values{"action": {"reset"}, "n": {"11"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("refused index action: %d", resp.StatusCode)
+	}
+	has(t, body, "Слишком много", "Владельцы")
+	if resp, _ := f.do("POST", "/admin", url.Values{"action": {"nope"}}); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown index action: %d", resp.StatusCode)
+	}
+	if len(f.ran) != 1 || f.ran[0] != `reset"":3` {
+		t.Errorf("ran: %v", f.ran)
 	}
 }

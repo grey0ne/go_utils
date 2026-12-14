@@ -11,7 +11,21 @@
   <dl class="adminx-view">{{range .Fields}}<dt>{{.Field.Title}}</dt><dd>{{template "adminx-ro" .}}</dd>{{end}}</dl>
   {{else}}
   <form class="adminx-form" method="post" action="{{if .Create}}{{.Base}}/{{.Table.Name}}/new{{else}}{{.Base}}/{{.Table.Name}}/{{.Key}}/{{end}}">
-    {{range .Fields}}{{$id := print "f-" .Field.Name}}<div class="adminx-field{{if .Error}} has-error{{end}}">
+    {{range .Fields}}{{template "adminx-field" .}}{{end}}
+    <p><button class="adminx-btn primary">{{if .Create}}Создать{{else}}Сохранить{{end}}</button></p>
+  </form>
+  {{end}}
+  {{if not .Create}}{{with .Actions}}<div class="adminx-actions">{{range .}}{{template "adminx-action" .}}{{end}}</div>{{end}}
+  {{if not .Table.NoDelete}}<form method="post" action="{{.Base}}/{{.Table.Name}}/{{.Key}}/delete" data-adminx-confirm="Удалить запись? Связанные с ней записи удалятся тоже.">
+    <button class="adminx-btn danger">Удалить</button>
+  </form>{{end}}
+  {{range .Related}}{{template "adminx-related" .}}{{end}}
+  {{.Extra}}{{end}}
+</section>{{end}}
+
+{{define "adminx-ro"}}{{if .Image}}<img class="adminx-image big" src="{{.Image}}" alt="">{{else if .Link}}<a href="{{.Link}}">{{or .Text .Value}}</a>{{else}}{{or .Text "—"}}{{end}}{{end}}
+
+{{define "adminx-field"}}{{$id := print "f-" .Field.Name}}<div class="adminx-field{{if .Error}} has-error{{end}}">
       {{if .ReadOnly}}<span class="adminx-label">{{.Field.Title}}</span><span class="adminx-ro">{{template "adminx-ro" .}}</span>
       {{else if eq .Kind "bool"}}<label class="adminx-check"><input type="checkbox" name="{{.Field.Name}}" id="{{$id}}"{{if .Checked}} checked{{end}}> {{.Field.Title}}</label>
       {{else}}<label class="adminx-label" for="{{$id}}">{{.Field.Title}}{{if not .Field.Null}}{{if not .Field.Default}} *{{end}}{{end}}</label>
@@ -29,17 +43,18 @@
       {{end}}
       {{with .Error}}<span class="adminx-error">{{.}}</span>{{end}}
     </div>{{end}}
-    <p><button class="adminx-btn primary">{{if .Create}}Создать{{else}}Сохранить{{end}}</button></p>
-  </form>
-  {{end}}
-  {{if not .Create}}{{with .Actions}}<div class="adminx-actions">{{range .}}<form method="post" action="{{.URL}}"{{with .Confirm}} data-confirm="{{.}}"{{end}}>
-    {{with .Input}}<label>{{.}} <input type="text" name="input" required></label>{{end}}
-    <button class="adminx-btn">{{.Title}}</button>
-  </form>{{end}}</div>{{end}}
-  {{if not .Table.NoDelete}}<form method="post" action="{{.Base}}/{{.Table.Name}}/{{.Key}}/delete" data-confirm="Удалить запись? Связанные с ней записи удалятся тоже.">
-    <button class="adminx-btn danger">Удалить</button>
-  </form>{{end}}
-  {{.Extra}}{{end}}
-</section>{{end}}
 
-{{define "adminx-ro"}}{{if .Image}}<img class="adminx-image big" src="{{.Image}}" alt="">{{else if .Link}}<a href="{{.Link}}">{{or .Text .Value}}</a>{{else}}{{or .Text "—"}}{{end}}{{end}}
+{{define "adminx-action"}}<form method="post" action="{{.URL}}"{{with .Confirm}} data-adminx-confirm="{{.}}"{{end}}>
+  {{if not (hasSuffix .URL "/action/" .Name)}}<input type="hidden" name="action" value="{{.Name}}">{{end}}
+  {{range .Fields}}{{template "adminx-field" .}}{{end}}
+  <button class="adminx-btn">{{.Title}}</button>
+</form>{{end}}
+
+{{define "adminx-related"}}<h2>{{.Title}} <span class="adminx-muted">{{.Total}}</span></h2>
+<div class="adminx-table"><table>
+  <thead><tr>{{range .Columns}}<th scope="col">{{.Title}}</th>{{end}}{{if .Delete}}<th></th>{{end}}</tr></thead>
+  <tbody>{{$rel := .}}{{range .Rows}}{{$link := .Link}}{{$key := .Key}}<tr>{{range $i, $c := .Cells}}<td>{{template "adminx-cell" (dict $c $i $link $rel.Back)}}</td>{{end}}
+    {{if $rel.Delete}}<td><form method="post" action="{{$rel.Base}}/{{$rel.Table}}/{{$key}}/delete" data-adminx-confirm="Удалить?"><input type="hidden" name="next" value="{{$rel.Back}}"><button class="adminx-btn danger">Удалить</button></form></td>{{end}}</tr>
+  {{else}}<tr><td colspan="{{add (len .Columns) 1}}" class="adminx-muted">Нет</td></tr>{{end}}</tbody>
+</table></div>
+<p>{{if gt .Total (len .Rows)}}<a href="{{.AllURL}}">Все ({{.Total}})</a> {{end}}{{with .NewURL}}<a href="{{.}}">Добавить</a>{{end}}</p>{{end}}
