@@ -34,7 +34,8 @@
 // A task's function is still idempotent: a lease may expire under a stalled instance.
 //
 // Every run is recorded (metricsx.TaskDone: background_task_runs_total{task,result},
-// background_task_last_success_timestamp_seconds{task}); a failure or a panic is logged as an error.
+// background_task_last_success_timestamp_seconds{task}); a failure or a panic is logged as an error
+// (a failure as a warning with the option Warn).
 package tasks
 
 import (
@@ -65,12 +66,20 @@ func Timeout(d time.Duration) Option {
 	return func(t *task) { t.timeout = d }
 }
 
+// Warn logs the task's failures as warnings, not errors (which go to Sentry): for work against
+// external services whose failures are expected now and then (a revoked token, a service down)
+// and visible in background_task_runs_total{result="error"} anyway.
+func Warn() Option {
+	return func(t *task) { t.level = slog.LevelWarn }
+}
+
 type task struct {
 	name     string
 	interval time.Duration
 	fn       Func
 	timeout  time.Duration
 	local    bool
+	level    slog.Level
 }
 
 // Scheduler runs the tasks of one instance.
@@ -104,14 +113,14 @@ func New(q db.Querier, log *slog.Logger) *Scheduler {
 // soon as an instance runs the scheduler). It panics on a duplicate or invalid name or a
 // non-positive interval, and after Run: a programming error.
 func (s *Scheduler) Every(name string, interval time.Duration, fn Func, opts ...Option) {
-	s.add(&task{name: name, interval: interval, fn: fn}, opts)
+	s.add(&task{name: name, interval: interval, fn: fn, level: slog.LevelError}, opts)
 }
 
 // Local adds a task every instance runs for itself, at start and then every interval: reloading
 // what it keeps in memory, or polling a queue whose items are claimed one by one (FOR UPDATE
 // SKIP LOCKED), so instances share the work. Not in background_tasks.
 func (s *Scheduler) Local(name string, interval time.Duration, fn Func, opts ...Option) {
-	s.add(&task{name: name, interval: interval, fn: fn, local: true}, opts)
+	s.add(&task{name: name, interval: interval, fn: fn, local: true, level: slog.LevelError}, opts)
 }
 
 func (s *Scheduler) add(t *task, opts []Option) {
@@ -390,7 +399,7 @@ func (s *Scheduler) run(ctx context.Context, t *task) (err error) {
 	// skips it); its Timeout is.
 	metricsx.TaskDone(ctx, t.name, err)
 	if err != nil && !panicked && ctx.Err() == nil {
-		s.log.Error("background task failed", "task", t.name, "err", err)
+		s.log.Log(ctx, t.level, "background task failed", "task", t.name, "err", err)
 	}
 	return err
 }
