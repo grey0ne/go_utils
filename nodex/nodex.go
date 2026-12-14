@@ -280,6 +280,8 @@ func (n *node) serveStream(ctx context.Context, c *nodeConn) http.Handler {
 			n.serveBus(c, w, r)
 		case r.Method == http.MethodConnect && r.Header.Get(tunnelHeader) != "":
 			n.serveTunnel(w, r)
+		case r.Method == http.MethodConnect && r.Header.Get(portHeader) != "":
+			n.servePort(w, r)
 		default:
 			n.handler.ServeHTTP(w, r)
 		}
@@ -331,7 +333,9 @@ func (n *node) serveBus(c *nodeConn, w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	w.(http.Flusher).Flush()
-	err := fn(r.Context(), r.Body, &flushWriter{w: w})
+	out := &flushWriter{w: w}
+	err := fn(r.Context(), r.Body, out)
+	out.finish()
 	n.opts.Log.Info("node: bus stream ended", "err", err)
 	if ctl := c.getControl(); ctl != nil {
 		time.AfterFunc(time.Duration(busRetry.Load()), func() {
@@ -345,14 +349,26 @@ func (n *node) serveBus(c *nodeConn, w http.ResponseWriter, r *http.Request) {
 }
 
 // flushWriter: a stream's response, every Write sent at once (serialized: one frame per Write).
+// After finish (the handler returns) writes fail: a publish racing the end of the stream must
+// not reach the finished ResponseWriter.
 type flushWriter struct {
-	mu sync.Mutex
-	w  http.ResponseWriter
+	mu       sync.Mutex
+	w        http.ResponseWriter
+	finished bool
+}
+
+func (f *flushWriter) finish() {
+	f.mu.Lock()
+	f.finished = true
+	f.mu.Unlock()
 }
 
 func (f *flushWriter) Write(p []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.finished {
+		return 0, net.ErrClosed
+	}
 	n, err := f.w.Write(p)
 	if err == nil {
 		f.w.(http.Flusher).Flush()
@@ -365,6 +381,7 @@ func (n *node) serveTunnel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	w.(http.Flusher).Flush()
 	s := newStreamConn(r.Body, w)
+	defer s.finish()
 	go n.tunnel.Serve(&oneConnListener{conn: s}) //nolint:errcheck
 	select {
 	case <-s.done:
@@ -414,11 +431,14 @@ func (c *nodeConn) Close() error {
 // deadlines work: the HTTP/1.1 server interrupts its background read with one when a handler
 // hijacks the connection (a WebSocket upgrade) and waits until that read returns.
 type streamConn struct {
-	r    io.Reader
-	w    http.ResponseWriter
-	wmu  sync.Mutex
-	done chan struct{}
-	once sync.Once
+	r   io.Reader
+	w   http.ResponseWriter
+	wmu sync.Mutex
+	// finished: the stream's handler returned; its ResponseWriter must not be used any more
+	// (the HTTP/2 server panics), so writes fail.
+	finished bool
+	done     chan struct{}
+	once     sync.Once
 
 	mu       sync.Mutex
 	deadline time.Time
@@ -491,11 +511,21 @@ func (c *streamConn) Read(p []byte) (int, error) {
 func (c *streamConn) Write(p []byte) (int, error) {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
+	if c.finished {
+		return 0, net.ErrClosed
+	}
 	n, err := c.w.Write(p)
 	if err == nil {
 		c.w.(http.Flusher).Flush()
 	}
 	return n, err
+}
+
+// finish: called by the stream's handler as it returns; a write in progress completes first.
+func (c *streamConn) finish() {
+	c.wmu.Lock()
+	c.finished = true
+	c.wmu.Unlock()
 }
 
 func (c *streamConn) SetReadDeadline(t time.Time) error {

@@ -405,3 +405,17 @@ func TestNoBus(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
+
+// A write after the stream's handler returned fails instead of reaching the finished
+// ResponseWriter (the HTTP/2 server panics on that).
+func TestStreamConnWriteAfterFinish(t *testing.T) {
+	w := &pipeWriter{w: io.Discard, header: http.Header{}}
+	c := newStreamConn(strings.NewReader(""), w)
+	if _, err := c.Write([]byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	c.finish()
+	if _, err := c.Write([]byte("b")); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("write after finish: %v", err)
+	}
+}
