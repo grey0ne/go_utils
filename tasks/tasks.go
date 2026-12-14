@@ -7,7 +7,7 @@
 //	sched.Every("cleanup", time.Hour, st.DeleteExpired)             // one instance per hour
 //	sched.Every("rates_sync", 6*time.Hour, syncRates, tasks.Timeout(10*time.Minute))
 //	sched.Local("keys_reload", 10*time.Minute, keys.Reload)         // every instance
-//	go sched.Run(ctx)
+//	defer sched.Start(ctx)() // after the pool's deferred Close: the runs are released first
 //
 // A shared task (Every) is coordinated through the table background_tasks of the service's
 // database, which the project creates in a migration of its own:
@@ -152,6 +152,21 @@ func (s *Scheduler) RunNow(ctx context.Context, name string) error {
 		}
 	}
 	return nil
+}
+
+// Start runs the tasks in the background until ctx is cancelled; the returned function waits for
+// them to stop (their runs released). Defer it after the pool's Close, so it runs first:
+//
+//	defer pool.Close()
+//	…
+//	defer sched.Start(ctx)()
+func (s *Scheduler) Start(ctx context.Context) (wait func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Run(ctx)
+	}()
+	return func() { <-done }
 }
 
 // Run runs the tasks until ctx is cancelled, then waits for the running ones to stop.

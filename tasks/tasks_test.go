@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -41,11 +40,16 @@ func scheduler(pool *pgxpool.Pool, owner string) *tasks.Scheduler {
 // start runs the schedulers until the test ends.
 func start(t *testing.T, ss ...*tasks.Scheduler) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
+	var waits []func()
 	for _, s := range ss {
-		wg.Go(func() { s.Run(ctx) })
+		waits = append(waits, s.Start(ctx))
 	}
-	stop := func() { cancel(); wg.Wait() }
+	stop := func() {
+		cancel()
+		for _, w := range waits {
+			w()
+		}
+	}
 	t.Cleanup(stop)
 	return stop
 }
