@@ -261,7 +261,7 @@ func (t *Table) parse(form url.Values, create bool) (map[string]*string, map[str
 			case f.Type == Text || f.Type == Textarea || f.Type == Image:
 				vals[f.Name] = &raw
 			default:
-				errs[f.Name] = "Обязательное поле"
+				errs[f.Name] = "err.required"
 			}
 			continue
 		}
@@ -269,26 +269,26 @@ func (t *Table) parse(form url.Values, create bool) (map[string]*string, map[str
 		switch f.Type {
 		case Int, FK:
 			if _, err := strconv.ParseInt(raw, 10, 64); err != nil {
-				errs[f.Name] = "Нужно целое число"
+				errs[f.Name] = "err.int"
 				continue
 			}
 		case Float:
 			v = strings.Replace(raw, ",", ".", 1)
 			if _, err := strconv.ParseFloat(v, 64); err != nil {
-				errs[f.Name] = "Нужно число"
+				errs[f.Name] = "err.number"
 				continue
 			}
 		case Time:
 			tm, err := ParseTime(raw)
 			if err != nil {
-				errs[f.Name] = "Нужны дата и время (ГГГГ-ММ-ДД ЧЧ:ММ, UTC)"
+				errs[f.Name] = "err.time"
 				continue
 			}
 			v = tm.Format(time.RFC3339Nano)
 		case JSON:
 			var x any
 			if err := json.Unmarshal([]byte(raw), &x); err != nil {
-				errs[f.Name] = "Неверный JSON: " + err.Error()
+				errs[f.Name] = "err.json\x00" + err.Error()
 				continue
 			}
 			b, _ := json.Marshal(x)
@@ -299,7 +299,7 @@ func (t *Table) parse(form url.Values, create bool) (map[string]*string, map[str
 				ok = ok || c.Value == raw
 			}
 			if !ok {
-				errs[f.Name] = "Недопустимое значение"
+				errs[f.Name] = "err.choice"
 				continue
 			}
 		case Textarea:
@@ -358,6 +358,9 @@ func (a *Admin) save(ctx context.Context, t *Table, key string, vals map[string]
 		for i := range cols {
 			set[i] = cols[i] + " = " + exprs[i]
 		}
+		if t.Updated != "" {
+			set = append(set, qi(t.Updated)+" = now()")
+		}
 		args = append(args, key)
 		err = db.QueryRow(ctx, a.DB, "admin.update", `UPDATE `+qi(t.Name)+` SET `+strings.Join(set, ", ")+
 			` WHERE `+qi(t.Key)+` = $`+strconv.Itoa(len(args))+`::text::`+t.keyType()+` RETURNING `+qi(t.Key)+`::text`, args...).Scan(&out)
@@ -395,8 +398,9 @@ func dbError(err error) error {
 		return err
 	}
 	var pe *pgconn.PgError
-	detail := ""
+	detail, constraint := "", ""
 	if errors.As(err, &pe) {
+		constraint = pe.ConstraintName
 		detail = pe.Detail
 		if detail == "" {
 			detail = pe.ConstraintName
@@ -407,15 +411,15 @@ func dbError(err error) error {
 	}
 	switch {
 	case db.IsUniqueViolation(err):
-		return &Error{"Запись с такими значениями уже есть" + detail}
+		return &Error{key: "db.unique", detail: detail, constraint: constraint}
 	case db.IsForeignKeyViolation(err):
-		return &Error{"Связанная запись не найдена или на запись ссылаются другие" + detail}
+		return &Error{key: "db.fk", detail: detail, constraint: constraint}
 	case db.IsCheckViolation(err):
-		return &Error{"Значение не проходит проверку" + detail}
+		return &Error{key: "db.check", detail: detail, constraint: constraint}
 	case db.Code(err) == "23502":
-		return &Error{"Не заполнено обязательное поле" + detail}
+		return &Error{key: "db.not_null", detail: detail, constraint: constraint}
 	case db.IsDataError(err):
-		return &Error{"Неверное значение" + detail}
+		return &Error{key: "db.data", detail: detail, constraint: constraint}
 	}
 	return err
 }

@@ -2,7 +2,7 @@
 <script src="{{.Base}}/admin.js" defer></script>
 <script src="{{.Base}}/combobox.js" defer></script>
 <section class="adminx">
-  <h1>Администрирование</h1>
+  <h1>{{m "title"}}</h1>
   {{with .Done}}<p class="adminx-done" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="adminx-error" role="alert">{{.}}</p>{{end}}
   {{with .Links}}<p class="adminx-links">{{range .}}<a class="adminx-btn" href="{{.URL}}">{{.Title}}</a> {{end}}</p>{{end}}
@@ -10,5 +10,5 @@
     {{with .Title}}<h2>{{.}}</h2>{{end}}
     <ul>{{range .Tables}}<li><a href="{{.URL}}">{{.Plural}}</a> <span class="adminx-muted">{{.Count}}</span></li>{{end}}</ul>
   </div>{{end}}</div>
-  {{with .Actions}}<h2>Действия</h2><div class="adminx-actions">{{range .}}{{template "adminx-action" .}}{{end}}</div>{{end}}
+  {{with .Actions}}<h2>{{m "actions"}}</h2><div class="adminx-actions">{{range .}}{{template "adminx-action" .}}{{end}}</div>{{end}}
 </section>{{end}}

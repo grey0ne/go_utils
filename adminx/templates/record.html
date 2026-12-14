@@ -2,9 +2,9 @@
 <script src="{{.Base}}/admin.js" defer></script>
 <script src="{{.Base}}/combobox.js" defer></script>
 <section class="adminx">
-  <p class="adminx-crumbs"><a href="{{.Base}}">Администрирование</a> / <a href="{{.Base}}/{{.Table.Name}}/">{{.Table.Plural}}</a> / {{if .Create}}новая запись{{else}}#{{.Key}}{{end}}</p>
-  <h1>{{.Table.Title}} {{if .Create}}— новая запись{{else}}#{{.Key}}{{end}}</h1>
-  {{with .Site}}<p><a href="{{.}}" target="_blank" rel="noopener">Открыть на сайте</a></p>{{end}}
+  <p class="adminx-crumbs"><a href="{{.Base}}">{{m "title"}}</a> / <a href="{{.Base}}/{{.Table.Name}}/">{{.Table.Plural}}</a> / {{if .Create}}{{m "new_record"}}{{else}}#{{.Key}}{{end}}</p>
+  <h1>{{.Table.Title}} {{if .Create}}— {{m "new_record"}}{{else}}#{{.Key}}{{end}}</h1>
+  {{with .Site}}<p><a href="{{.}}" target="_blank" rel="noopener">{{m "open_on_site"}}</a></p>{{end}}
   {{with .Done}}<p class="adminx-done" role="status">{{.}}</p>{{end}}
   {{with .Error}}<p class="adminx-error" role="alert">{{.}}</p>{{end}}
   {{if and (not .Create) (not .Table.Editable)}}
@@ -12,12 +12,12 @@
   {{else}}
   <form class="adminx-form" method="post" action="{{if .Create}}{{.Base}}/{{.Table.Name}}/new{{else}}{{.Base}}/{{.Table.Name}}/{{.Key}}/{{end}}">
     {{range .Fields}}{{template "adminx-field" .}}{{end}}
-    <p><button class="adminx-btn primary">{{if .Create}}Создать{{else}}Сохранить{{end}}</button></p>
+    <p><button class="adminx-btn primary">{{if .Create}}{{m "create"}}{{else}}{{m "save"}}{{end}}</button></p>
   </form>
   {{end}}
   {{if not .Create}}{{with .Actions}}<div class="adminx-actions">{{range .}}{{template "adminx-action" .}}{{end}}</div>{{end}}
-  {{if not .Table.NoDelete}}<form method="post" action="{{.Base}}/{{.Table.Name}}/{{.Key}}/delete" data-adminx-confirm="Удалить запись? Связанные с ней записи удалятся тоже.">
-    <button class="adminx-btn danger">Удалить</button>
+  {{if not .Table.NoDelete}}<form method="post" action="{{.Base}}/{{.Table.Name}}/{{.Key}}/delete" data-adminx-confirm="{{m "delete_confirm"}}">
+    <button class="adminx-btn danger">{{m "delete"}}</button>
   </form>{{end}}
   {{range .Related}}{{template "adminx-related" .}}{{end}}
   {{.Extra}}{{end}}
@@ -32,13 +32,13 @@
         {{if eq .Kind "textarea"}}<textarea name="{{.Field.Name}}" id="{{$id}}" rows="4">{{.Value}}</textarea>
         {{else if eq .Kind "json"}}<textarea name="{{.Field.Name}}" id="{{$id}}" rows="8" class="adminx-mono" spellcheck="false">{{.Value}}</textarea>
         {{else if eq .Kind "select"}}<select name="{{.Field.Name}}" id="{{$id}}">{{if or .Field.Null .Field.Default}}<option value="">—</option>{{end}}{{$v := .Value}}{{range .Field.Choices}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Title}}</option>{{end}}</select>
-        {{else if .Combobox}}<span class="combobox" data-combobox data-url="{{.OptionsURL}}" data-empty="Ничего не найдено">
+        {{else if .Combobox}}<span class="combobox" data-combobox data-url="{{.OptionsURL}}" data-empty="{{m "nothing_found"}}">
           <input type="hidden" name="{{.Field.Name}}" value="{{.Value}}">
-          <input type="text" role="combobox" id="{{$id}}" value="{{if .Text}}{{.Text}}{{else}}{{.Value}}{{end}}" placeholder="название или id" autocomplete="off">
+          <input type="text" role="combobox" id="{{$id}}" value="{{if .Text}}{{.Text}}{{else}}{{.Value}}{{end}}" placeholder="{{m "name_or_id"}}" autocomplete="off">
           <ul role="listbox" hidden></ul>
-        </span>{{with .Link}} <a href="{{.}}">открыть</a>{{end}}
+        </span>{{with .Link}} <a href="{{.}}">{{m "open"}}</a>{{end}}
         {{else if eq .Kind "number"}}<input type="text" inputmode="decimal" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}">
-        {{else if eq .Kind "time"}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}" placeholder="ГГГГ-ММ-ДД ЧЧ:ММ:СС (UTC)">
+        {{else if eq .Kind "time"}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}" placeholder="{{m "time_placeholder"}}">
         {{else}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}">{{with .Image}}<img class="adminx-image" src="{{.}}" alt="">{{end}}{{end}}
       {{end}}
       {{with .Error}}<span class="adminx-error">{{.}}</span>{{end}}
@@ -54,7 +54,7 @@
 <div class="adminx-table"><table>
   <thead><tr>{{range .Columns}}<th scope="col">{{.Title}}</th>{{end}}{{if .Delete}}<th></th>{{end}}</tr></thead>
   <tbody>{{$rel := .}}{{range .Rows}}{{$link := .Link}}{{$key := .Key}}<tr>{{range $i, $c := .Cells}}<td>{{template "adminx-cell" (dict $c $i $link $rel.Back)}}</td>{{end}}
-    {{if $rel.Delete}}<td><form method="post" action="{{$rel.Base}}/{{$rel.Table}}/{{$key}}/delete" data-adminx-confirm="Удалить?"><input type="hidden" name="next" value="{{$rel.Back}}"><button class="adminx-btn danger">Удалить</button></form></td>{{end}}</tr>
-  {{else}}<tr><td colspan="{{add (len .Columns) 1}}" class="adminx-muted">Нет</td></tr>{{end}}</tbody>
+    {{if $rel.Delete}}<td><form method="post" action="{{$rel.Base}}/{{$rel.Table}}/{{$key}}/delete" data-adminx-confirm="{{m "delete_short"}}"><input type="hidden" name="next" value="{{$rel.Back}}"><button class="adminx-btn danger">{{m "delete"}}</button></form></td>{{end}}</tr>
+  {{else}}<tr><td colspan="{{add (len .Columns) 1}}" class="adminx-muted">{{m "none"}}</td></tr>{{end}}</tbody>
 </table></div>
-<p>{{if gt .Total (len .Rows)}}<a href="{{.AllURL}}">Все ({{.Total}})</a> {{end}}{{with .NewURL}}<a href="{{.}}">Добавить</a>{{end}}</p>{{end}}
+<p>{{if gt .Total (len .Rows)}}<a href="{{.AllURL}}">{{m "all_n" .Total}}</a> {{end}}{{with .NewURL}}<a href="{{.}}">{{m "add"}}</a>{{end}}</p>{{end}}

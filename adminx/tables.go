@@ -2,6 +2,7 @@ package adminx
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"net/http"
 	"strconv"
@@ -108,10 +109,31 @@ type Related struct {
 	Delete bool
 }
 
-// Error is a refusal shown to the administrator (a form, an action, the database's constraint).
-type Error struct{ Message string }
+// Error is a refusal shown to the administrator (a form, an action, a check): Message is a text of
+// the project (through Admin.T). The database's refusals are Errors of the package's own texts.
+type Error struct {
+	Message string
+	// key, detail, constraint: a refusal of the database (a text of the package's catalog, its
+	// detail, the name of the constraint).
+	key, detail, constraint string
+}
 
-func (e *Error) Error() string { return e.Message }
+// Constraint is the project's text of a refusal of the database by a named constraint (a unique
+// key: "a complex with this name exists"), shown at its field ("" : above the form).
+type Constraint struct{ Field, Message string }
+
+func (e *Error) Error() string {
+	if e.key != "" {
+		return msg("en", e.key) + e.detail
+	}
+	return e.Message
+}
+
+// FieldErrors refuses a write of a form by its fields (Table.Check): field name → a text of the
+// project (through Admin.T).
+type FieldErrors map[string]string
+
+func (e FieldErrors) Error() string { return fmt.Sprint(map[string]string(e)) }
 
 // Table is a table of the administration. Every identifier of the generic SQL comes from here,
 // never from a request.
@@ -145,6 +167,17 @@ type Table struct {
 	NoDelete bool
 	Actions  []Action
 	Related  []Related
+	// Check: the project's rules of a write (a form's save or creation, a switch of the list): vals
+	// are the columns written, checked by their types already (key "" on creation); it may change
+	// them (normalize). A FieldErrors marks fields, an *Error refuses the write.
+	Check func(ctx context.Context, key string, vals Input) error
+	// Updated: a column set to now() by every save of the form ("" for none).
+	Updated string
+	// Constraints: the project's texts of the refusals of the database by constraint name.
+	Constraints map[string]Constraint
+	// InUse: the project's text when the database refuses a delete because other records refer
+	// to the row ("" : the package's own).
+	InUse string
 	// Extra: a part of the record page under the form (the project's own forms), or "".
 	Extra func(r *http.Request, row Row) (template.HTML, error)
 }

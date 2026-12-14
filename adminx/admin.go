@@ -1,9 +1,9 @@
 // Package adminx is the administration of a project: generic pages over the descriptions of its
 // tables (the list with search, filters and pages; the record with its form; creation, deletion;
 // switches of boolean columns right in the list; the project's own actions and parts of a record),
-// in Russian, as the projects' administrations are. The project gives the tables, the database and
-// its layout; it mounts the handler behind its own check of the administrators and its CSRF
-// protection (every change is a POST):
+// in Russian by default — or in the request's language (Lang: ru, en, kk), the project's texts
+// through its catalogs (T). The project gives the tables, the database and its layout; it mounts the
+// handler behind its own check of the administrators and its CSRF protection (every change is a POST):
 //
 //	admin := &adminx.Admin{DB: pool, Tables: tables, Base: "/admin", Page: s.adminPage}
 //	mux.Handle("/admin/", s.requireAdmin(admin.Handler()))
@@ -44,7 +44,9 @@ type cellData struct {
 	Back  string
 }
 
+// templates is never executed: every render clones it with "m", the texts of its language.
 var templates = template.Must(template.New("adminx").Funcs(template.FuncMap{
+	"m":         func(key string, args ...any) string { return key },
 	"add":       func(a, b int) int { return a + b },
 	"hasSuffix": func(s, a, b string) bool { return strings.HasSuffix(s, a+b) },
 	"dict": func(c cell, i int, link, back string) cellData {
@@ -76,13 +78,108 @@ type Admin struct {
 	Links []Link
 	// Actions: the buttons of the index (changes of the whole project; Run gets the key "").
 	Actions []Action
-	Log     *slog.Logger
+	// Lang: the language of a request for the package's own texts (ru, en, kk; nil: ru).
+	Lang func(r *http.Request) string
+	// T translates the project's texts of a request: the titles of the tables, fields, choices,
+	// actions, related lists and links, the messages of its *Error and FieldErrors (nil: as written;
+	// a multilingual project writes the keys of its catalogs there).
+	T   func(r *http.Request, text string) string
+	Log *slog.Logger
 
 	once  sync.Once
 	index map[string]*Table
 }
 
 const perPage = 50
+
+// req is the administration for one request: the project's texts translated into its language.
+type req struct {
+	*Admin
+	lang    string
+	tr      func(string) string
+	tables  []Table
+	index   map[string]*Table
+	actions []Action
+	links   []Link
+}
+
+func (a *Admin) request(r *http.Request) *req {
+	q := &req{Admin: a, lang: "ru", tr: func(s string) string { return s }}
+	if a.Lang != nil {
+		if l := a.Lang(r); messages[l] != nil {
+			q.lang = l
+		}
+	}
+	if a.T != nil {
+		q.tr = func(s string) string {
+			if s == "" {
+				return s
+			}
+			return a.T(r, s)
+		}
+	}
+	fields := func(in []Field) []Field {
+		out := make([]Field, len(in))
+		for i, f := range in {
+			f.Title = q.tr(f.Title)
+			if f.Choices != nil {
+				cs := make([]Choice, len(f.Choices))
+				for j, c := range f.Choices {
+					cs[j] = Choice{Value: c.Value, Title: q.tr(c.Title)}
+				}
+				f.Choices = cs
+			}
+			out[i] = f
+		}
+		return out
+	}
+	actions := func(in []Action) []Action {
+		out := make([]Action, len(in))
+		for i, act := range in {
+			act.Title, act.Confirm, act.Done, act.Fields = q.tr(act.Title), q.tr(act.Confirm), q.tr(act.Done), fields(act.Fields)
+			out[i] = act
+		}
+		return out
+	}
+	q.tables = make([]Table, len(a.Tables))
+	q.index = make(map[string]*Table, len(a.Tables))
+	for i, t := range a.Tables {
+		t.Title, t.Plural, t.Group = q.tr(t.Title), q.tr(t.Plural), q.tr(t.Group)
+		t.Fields, t.Actions = fields(t.Fields), actions(t.Actions)
+		rel := make([]Related, len(t.Related))
+		for j, x := range t.Related {
+			x.Title = q.tr(x.Title)
+			rel[j] = x
+		}
+		t.Related = rel
+		q.tables[i] = t
+		if _, dup := q.index[t.Name]; !dup {
+			q.index[t.Name] = &q.tables[i]
+		}
+	}
+	q.actions = actions(a.Actions)
+	for _, l := range a.Links {
+		q.links = append(q.links, Link{Title: q.tr(l.Title), URL: l.URL})
+	}
+	return q
+}
+
+// table: a table of the request (its texts translated).
+func (a *req) table(name string) (*Table, bool) {
+	t, ok := a.index[name]
+	return t, ok
+}
+
+// m is a text of the package in the request's language.
+func (a *req) m(key string, args ...any) string { return msg(a.lang, key, args...) }
+
+// errorText: a refusal in the request's language.
+func (a *req) errorText(e *Error) string {
+	if e.key != "" {
+		return a.m(e.key) + e.detail
+	}
+	return a.tr(e.Message)
+}
 
 func (a *Admin) base() string {
 	if a.Base == "" {
@@ -106,22 +203,25 @@ func (a *Admin) table(name string) (*Table, bool) {
 func (a *Admin) Handler() http.Handler {
 	b := a.base()
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+b, a.handleIndex)
-	mux.HandleFunc("GET "+b+"/{$}", a.handleIndex)
-	mux.HandleFunc("POST "+b, a.handleIndexAction)
-	mux.HandleFunc("POST "+b+"/{$}", a.handleIndexAction)
+	h := func(f func(*req, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { f(a.request(r), w, r) }
+	}
+	mux.HandleFunc("GET "+b, h((*req).handleIndex))
+	mux.HandleFunc("GET "+b+"/{$}", h((*req).handleIndex))
+	mux.HandleFunc("POST "+b, h((*req).handleIndexAction))
+	mux.HandleFunc("POST "+b+"/{$}", h((*req).handleIndexAction))
 	mux.Handle("GET "+b+"/admin.css", asset("assets/admin.css", "text/css; charset=utf-8"))
 	mux.Handle("GET "+b+"/admin.js", asset("assets/admin.js", "text/javascript; charset=utf-8"))
 	mux.Handle("GET "+b+"/combobox.js", httpx.Combobox)
-	mux.HandleFunc("GET "+b+"/{table}/{$}", a.handleList)
-	mux.HandleFunc("GET "+b+"/{table}/options", a.handleOptions)
-	mux.HandleFunc("GET "+b+"/{table}/new", a.handleNew)
-	mux.HandleFunc("POST "+b+"/{table}/new", a.handleCreate)
-	mux.HandleFunc("GET "+b+"/{table}/{key}/{$}", a.handleRecord)
-	mux.HandleFunc("POST "+b+"/{table}/{key}/{$}", a.handleSave)
-	mux.HandleFunc("POST "+b+"/{table}/{key}/delete", a.handleDelete)
-	mux.HandleFunc("POST "+b+"/{table}/{key}/toggle/{field}", a.handleToggle)
-	mux.HandleFunc("POST "+b+"/{table}/{key}/action/{action}", a.handleAction)
+	mux.HandleFunc("GET "+b+"/{table}/{$}", h((*req).handleList))
+	mux.HandleFunc("GET "+b+"/{table}/options", h((*req).handleOptions))
+	mux.HandleFunc("GET "+b+"/{table}/new", h((*req).handleNew))
+	mux.HandleFunc("POST "+b+"/{table}/new", h((*req).handleCreate))
+	mux.HandleFunc("GET "+b+"/{table}/{key}/{$}", h((*req).handleRecord))
+	mux.HandleFunc("POST "+b+"/{table}/{key}/{$}", h((*req).handleSave))
+	mux.HandleFunc("POST "+b+"/{table}/{key}/delete", h((*req).handleDelete))
+	mux.HandleFunc("POST "+b+"/{table}/{key}/toggle/{field}", h((*req).handleToggle))
+	mux.HandleFunc("POST "+b+"/{table}/{key}/action/{action}", h((*req).handleAction))
 	return mux
 }
 
@@ -137,23 +237,29 @@ func asset(name, contentType string) http.Handler {
 	})
 }
 
-func (a *Admin) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) {
+func (a *req) render(w http.ResponseWriter, r *http.Request, status int, name, title string, data any) {
 	var buf bytes.Buffer
-	if err := templates.ExecuteTemplate(&buf, name, data); err != nil {
+	tpl, err := templates.Clone()
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	tpl.Funcs(template.FuncMap{"m": a.m})
+	if err := tpl.ExecuteTemplate(&buf, name, data); err != nil {
 		a.serverError(w, r, err)
 		return
 	}
 	a.Page(w, r, Page{Status: status, Title: title, Body: template.HTML(buf.String())})
 }
 
-func (a *Admin) serverError(w http.ResponseWriter, r *http.Request, err error) {
+func (a *req) serverError(w http.ResponseWriter, r *http.Request, err error) {
 	if a.Log != nil {
 		a.Log.Error("admin", "method", r.Method, "path", r.URL.Path, "err", err)
 	}
 	http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 }
 
-func (a *Admin) tableOf(w http.ResponseWriter, r *http.Request) (*Table, bool) {
+func (a *req) tableOf(w http.ResponseWriter, r *http.Request) (*Table, bool) {
 	t, ok := a.table(r.PathValue("table"))
 	if !ok {
 		http.NotFound(w, r)
@@ -164,7 +270,7 @@ func (a *Admin) tableOf(w http.ResponseWriter, r *http.Request) (*Table, bool) {
 // ---- values ----
 
 // display is a value as text in a list or a read-only field ("" for NULL).
-func display(f Field, v any) string {
+func display(lang string, f Field, v any) string {
 	switch v := v.(type) {
 	case nil:
 		return ""
@@ -172,9 +278,9 @@ func display(f Field, v any) string {
 		return v.UTC().Format("2006-01-02 15:04")
 	case bool:
 		if v {
-			return "да"
+			return msg(lang, "yes")
 		}
-		return "нет"
+		return msg(lang, "no")
 	case string:
 		if f.Type == Select {
 			for _, c := range f.Choices {
@@ -224,7 +330,7 @@ func formValue(f Field, v any) string {
 		}
 		return v
 	case []byte:
-		return "(двоичные данные)"
+		return "(binary)"
 	}
 	b, _ := json.Marshal(v)
 	return string(b)
@@ -245,7 +351,7 @@ func asInt64(v any) (int64, bool) {
 	return 0, false
 }
 
-func (a *Admin) imageURL(v string) string {
+func (a *req) imageURL(v string) string {
 	if v == "" {
 		return ""
 	}
@@ -256,7 +362,7 @@ func (a *Admin) imageURL(v string) string {
 }
 
 // refTitles names the rows the foreign keys of the rows point to: titles[table][id].
-func (a *Admin) refTitles(r *http.Request, t *Table, rows []Row, cols []string) (map[string]map[int64]string, error) {
+func (a *req) refTitles(r *http.Request, t *Table, rows []Row, cols []string) (map[string]map[int64]string, error) {
 	ids := map[string][]int64{}
 	for _, name := range cols {
 		f, ok := t.Field(name)
@@ -293,7 +399,7 @@ type cell struct {
 	URL    string
 }
 
-func (a *Admin) cellOf(t *Table, name string, row Row, titles map[string]map[int64]string) cell {
+func (a *req) cellOf(t *Table, name string, row Row, titles map[string]map[int64]string) cell {
 	v := row.Values[name]
 	if name == t.Key {
 		return cell{Text: formValue(Field{}, v)}
@@ -319,11 +425,11 @@ func (a *Admin) cellOf(t *Table, name string, row Row, titles map[string]map[int
 	case Bool:
 		if f.Toggle && t.Key != "" {
 			on, _ := v.(bool)
-			return cell{Toggle: true, Field: f.Name, On: on, Text: display(f, v),
+			return cell{Toggle: true, Field: f.Name, On: on, Text: display(a.lang, f, v),
 				URL: a.base() + "/" + t.Name + "/" + row.Key + "/toggle/" + f.Name}
 		}
 	}
-	text := display(f, v)
+	text := display(a.lang, f, v)
 	if r := []rune(text); len(r) > 80 {
 		text = string(r[:80]) + "…"
 	}
@@ -351,17 +457,17 @@ type indexPage struct {
 	Error   string
 }
 
-func (a *Admin) handleIndex(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleIndex(w http.ResponseWriter, r *http.Request) {
 	counts, err := a.counts(r.Context())
 	if err != nil {
 		a.serverError(w, r, err)
 		return
 	}
-	data := indexPage{Links: a.Links, Base: a.base(), Done: a.doneText(nil, r.URL.Query().Get("done"))}
-	for _, act := range a.Actions {
+	data := indexPage{Links: a.links, Base: a.base(), Done: a.doneText(nil, r.URL.Query().Get("done"))}
+	for _, act := range a.actions {
 		data.Actions = append(data.Actions, a.actionView(act, a.base()+"/"))
 	}
-	for _, t := range a.Tables {
+	for _, t := range a.tables {
 		if len(data.Groups) == 0 || data.Groups[len(data.Groups)-1].Title != t.Group {
 			data.Groups = append(data.Groups, indexGroup{Title: t.Group})
 		}
@@ -370,20 +476,20 @@ func (a *Admin) handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := r.Context().Value(indexErrorKey{}); msg != nil {
 		data.Error, data.Done = msg.(string), ""
-		a.render(w, r, http.StatusUnprocessableEntity, "index", "Администрирование", data)
+		a.render(w, r, http.StatusUnprocessableEntity, "index", a.m("title"), data)
 		return
 	}
-	a.render(w, r, http.StatusOK, "index", "Администрирование", data)
+	a.render(w, r, http.StatusOK, "index", a.m("title"), data)
 }
 
 type indexErrorKey struct{}
 
 // handleIndexAction runs an action of the index (the form's "action"); a refusal is shown on the
 // index (422).
-func (a *Admin) handleIndexAction(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleIndexAction(w http.ResponseWriter, r *http.Request) {
 	var act Action
 	found := false
-	for _, x := range a.Actions {
+	for _, x := range a.actions {
 		if x.Name == r.FormValue("action") {
 			act, found = x, true
 		}
@@ -406,22 +512,22 @@ func (a *Admin) handleIndexAction(w http.ResponseWriter, r *http.Request) {
 
 // run checks the inputs of an action and runs it: the refusal to show ("" when it ran), or an
 // error of the server.
-func (a *Admin) run(r *http.Request, act Action, key string) (string, error) {
+func (a *req) run(r *http.Request, act Action, key string) (string, error) {
 	if err := r.ParseForm(); err != nil {
-		return "Неверная форма.", nil
+		return a.m("bad_form"), nil
 	}
 	in, errs := (&Table{Fields: act.Fields}).parse(r.PostForm, true)
 	for _, f := range act.Fields {
 		// An empty text is a value of a column; of an action, a missing input (unless Null or Default).
 		if v, ok := in[f.Name]; ok && v != nil && *v == "" && !f.Null && !f.Default && errs[f.Name] == "" {
-			errs[f.Name] = "Обязательное поле"
+			errs[f.Name] = "err.required"
 		}
 	}
 	if len(errs) > 0 {
 		var parts []string
 		for _, f := range act.Fields {
 			if e := errs[f.Name]; e != "" {
-				parts = append(parts, f.Title+": "+e)
+				parts = append(parts, f.Title+": "+fieldError(a.lang, e))
 			}
 		}
 		return strings.Join(parts, "; "), nil
@@ -429,7 +535,7 @@ func (a *Admin) run(r *http.Request, act Action, key string) (string, error) {
 	err := act.Run(r.Context(), key, Input(in))
 	var ae *Error
 	if errors.As(err, &ae) {
-		return ae.Message, nil
+		return a.errorText(ae), nil
 	}
 	return "", err
 }
@@ -471,7 +577,7 @@ type listPage struct {
 	Done string
 }
 
-func (a *Admin) handleList(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleList(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -546,7 +652,7 @@ func (a *Admin) handleList(w http.ResponseWriter, r *http.Request) {
 
 // filters are the filters of a list: a select of the choices, yes/no, the rows of a small table
 // (at most 100), else an id input.
-func (a *Admin) filters(r *http.Request, t *Table, values map[string]string) ([]filter, error) {
+func (a *req) filters(r *http.Request, t *Table, values map[string]string) ([]filter, error) {
 	var out []filter
 	for _, name := range t.Filters {
 		f, ok := t.Field(name)
@@ -560,7 +666,7 @@ func (a *Admin) filters(r *http.Request, t *Table, values map[string]string) ([]
 				af.Options = append(af.Options, choice{c.Value, c.Title})
 			}
 		case Bool:
-			af.Options = []choice{{"true", "да"}, {"false", "нет"}}
+			af.Options = []choice{{"true", a.m("yes")}, {"false", a.m("no")}}
 		case FK:
 			opts, err := a.options(r.Context(), f.Ref, "", 101)
 			if err != nil && !errors.Is(err, ErrNotFound) {
@@ -578,7 +684,7 @@ func (a *Admin) filters(r *http.Request, t *Table, values map[string]string) ([]
 }
 
 // handleOptions finds the rows of a table for the combobox of a foreign key.
-func (a *Admin) handleOptions(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleOptions(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -646,7 +752,7 @@ type actionView struct {
 }
 
 // actionView: the form of an action posting to url.
-func (a *Admin) actionView(act Action, url string) actionView {
+func (a *req) actionView(act Action, url string) actionView {
 	v := actionView{Name: act.Name, Title: act.Title, Confirm: act.Confirm, URL: url}
 	for _, f := range act.Fields {
 		ff := formField{Field: f}
@@ -688,7 +794,7 @@ type relatedView struct {
 	Back    string
 }
 
-func (a *Admin) related(r *http.Request, rel Related, key string) (relatedView, error) {
+func (a *req) related(r *http.Request, rel Related, key string) (relatedView, error) {
 	t, ok := a.table(rel.Table)
 	if !ok {
 		return relatedView{}, fmt.Errorf("adminx: related table %q is not described", rel.Table)
@@ -733,7 +839,7 @@ func (a *Admin) related(r *http.Request, rel Related, key string) (relatedView, 
 	return v, nil
 }
 
-func (a *Admin) formFields(r *http.Request, t *Table, row Row) ([]formField, error) {
+func (a *req) formFields(r *http.Request, t *Table, row Row) ([]formField, error) {
 	names := make([]string, len(t.Fields))
 	for i, f := range t.Fields {
 		names[i] = f.Name
@@ -757,9 +863,9 @@ func (a *Admin) formFields(r *http.Request, t *Table, row Row) ([]formField, err
 				ff.Combobox, ff.OptionsURL = true, a.base()+"/"+f.Ref+"/options"
 			}
 		case Select:
-			ff.Text = display(f, v)
+			ff.Text = display(a.lang, f, v)
 		default:
-			ff.Text = display(f, v)
+			ff.Text = display(a.lang, f, v)
 		}
 		if b, ok := v.(bool); ok {
 			ff.Checked = b
@@ -769,7 +875,7 @@ func (a *Admin) formFields(r *http.Request, t *Table, row Row) ([]formField, err
 	return out, nil
 }
 
-func (a *Admin) recordData(r *http.Request, t *Table, row Row) (recordPage, error) {
+func (a *req) recordData(r *http.Request, t *Table, row Row) (recordPage, error) {
 	fields, err := a.formFields(r, t, row)
 	if err != nil {
 		return recordPage{}, err
@@ -795,7 +901,7 @@ func (a *Admin) recordData(r *http.Request, t *Table, row Row) (recordPage, erro
 	return data, nil
 }
 
-func (a *Admin) handleRecord(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleRecord(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -817,7 +923,7 @@ func (a *Admin) handleRecord(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, http.StatusOK, "record", t.Title+" #"+row.Key, data)
 }
 
-func (a *Admin) handleNew(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleNew(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -838,10 +944,10 @@ func (a *Admin) handleNew(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
-	a.render(w, r, http.StatusOK, "record", t.Title+": новая запись", recordPage{Base: a.base(), Table: t, Create: true, Fields: fields})
+	a.render(w, r, http.StatusOK, "record", t.Title+": "+a.m("new_record"), recordPage{Base: a.base(), Table: t, Create: true, Fields: fields})
 }
 
-func (a *Admin) handleCreate(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleCreate(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -853,7 +959,7 @@ func (a *Admin) handleCreate(w http.ResponseWriter, r *http.Request) {
 	a.write(w, r, t, "")
 }
 
-func (a *Admin) handleSave(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleSave(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -873,15 +979,33 @@ func (a *Admin) handleSave(w http.ResponseWriter, r *http.Request) {
 }
 
 // write saves the form of a record (key "": creates one); errors show the form again (422).
-func (a *Admin) write(w http.ResponseWriter, r *http.Request, t *Table, key string) {
+func (a *req) write(w http.ResponseWriter, r *http.Request, t *Table, key string) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
 	create := key == ""
 	vals, errs := t.parse(r.PostForm, create)
+	for k, e := range errs {
+		errs[k] = fieldError(a.lang, e)
+	}
 	var dbErr string
-	if len(errs) == 0 {
+	if len(errs) == 0 && t.Check != nil {
+		var fe FieldErrors
+		var ae *Error
+		switch err := t.Check(r.Context(), key, Input(vals)); {
+		case errors.As(err, &fe):
+			for k, e := range fe {
+				errs[k] = a.tr(e)
+			}
+		case errors.As(err, &ae):
+			dbErr = a.errorText(ae)
+		case err != nil:
+			a.serverError(w, r, err)
+			return
+		}
+	}
+	if len(errs) == 0 && dbErr == "" {
 		saved, err := a.save(r.Context(), t, key, vals)
 		var ae *Error
 		switch {
@@ -893,7 +1017,15 @@ func (a *Admin) write(w http.ResponseWriter, r *http.Request, t *Table, key stri
 			http.Redirect(w, r, a.base()+"/"+t.Name+"/"+saved+"/?done="+done, http.StatusSeeOther)
 			return
 		case errors.As(err, &ae):
-			dbErr = ae.Message
+			if c, ok := t.Constraints[ae.constraint]; ok && ae.constraint != "" {
+				if c.Field != "" {
+					errs[c.Field] = a.tr(c.Message)
+				} else {
+					dbErr = a.tr(c.Message)
+				}
+			} else {
+				dbErr = a.errorText(ae)
+			}
 		case errors.Is(err, ErrNotFound):
 			http.NotFound(w, r)
 			return
@@ -928,17 +1060,17 @@ func (a *Admin) write(w http.ResponseWriter, r *http.Request, t *Table, key stri
 		data.Fields[i].Error = errs[f.Name]
 	}
 	data.Error = dbErr
-	if len(errs) > 0 {
-		data.Error = "Исправьте ошибки в полях."
+	if len(errs) > 0 && dbErr == "" {
+		data.Error = a.m("form_errors")
 	}
 	title := t.Title + " #" + key
 	if create {
-		title = t.Title + ": новая запись"
+		title = t.Title + ": " + a.m("new_record")
 	}
 	a.render(w, r, http.StatusUnprocessableEntity, "record", title, data)
 }
 
-func (a *Admin) handleDelete(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleDelete(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -950,7 +1082,11 @@ func (a *Admin) handleDelete(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	case errors.As(err, &ae):
-		http.Error(w, ae.Message, http.StatusUnprocessableEntity)
+		text := a.errorText(ae)
+		if ae.key == "db.fk" && t.InUse != "" {
+			text = a.tr(t.InUse)
+		}
+		a.refused(w, r, t, r.PathValue("key"), text)
 		return
 	case err != nil:
 		a.serverError(w, r, err)
@@ -959,20 +1095,56 @@ func (a *Admin) handleDelete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, a.back(r, a.base()+"/"+t.Name+"/", "deleted"), http.StatusSeeOther)
 }
 
+// refused shows a record with a refusal (422); the record gone: the refusal alone.
+func (a *req) refused(w http.ResponseWriter, r *http.Request, t *Table, key, text string) {
+	row, err := a.get(r.Context(), t, key)
+	if errors.Is(err, ErrNotFound) {
+		http.Error(w, text, http.StatusUnprocessableEntity)
+		return
+	}
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	data, err := a.recordData(r, t, row)
+	if err != nil {
+		a.serverError(w, r, err)
+		return
+	}
+	data.Error, data.Done = text, ""
+	a.render(w, r, http.StatusUnprocessableEntity, "record", t.Title+" #"+key, data)
+}
+
 // handleToggle switches a boolean column of a row from the list (form field on: true / false).
-func (a *Admin) handleToggle(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleToggle(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
 	}
-	err := a.toggle(r.Context(), t, r.PathValue("key"), r.PathValue("field"), r.FormValue("on") == "true")
+	on := r.FormValue("on") == "true"
+	var err error
+	if t.Check != nil {
+		v := strconv.FormatBool(on)
+		err = t.Check(r.Context(), r.PathValue("key"), Input{r.PathValue("field"): &v})
+		var fe FieldErrors
+		if errors.As(err, &fe) {
+			var parts []string
+			for _, e := range fe {
+				parts = append(parts, e)
+			}
+			err = &Error{Message: strings.Join(parts, "; ")}
+		}
+	}
+	if err == nil {
+		err = a.toggle(r.Context(), t, r.PathValue("key"), r.PathValue("field"), on)
+	}
 	var ae *Error
 	switch {
 	case errors.Is(err, ErrNotFound):
 		http.NotFound(w, r)
 		return
 	case errors.As(err, &ae):
-		http.Error(w, ae.Message, http.StatusUnprocessableEntity)
+		http.Error(w, a.errorText(ae), http.StatusUnprocessableEntity)
 		return
 	case err != nil:
 		a.serverError(w, r, err)
@@ -982,7 +1154,7 @@ func (a *Admin) handleToggle(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleAction runs an action of a record; a refusal is shown on the record (422).
-func (a *Admin) handleAction(w http.ResponseWriter, r *http.Request) {
+func (a *req) handleAction(w http.ResponseWriter, r *http.Request) {
 	t, ok := a.tableOf(w, r)
 	if !ok {
 		return
@@ -1029,7 +1201,7 @@ func (a *Admin) handleAction(w http.ResponseWriter, r *http.Request) {
 }
 
 // back is where a change returns: the form's "next" (a path of the administration) with done, or def.
-func (a *Admin) back(r *http.Request, def, done string) string {
+func (a *req) back(r *http.Request, def, done string) string {
 	next := r.FormValue("next")
 	if next == "" || !strings.HasPrefix(next, a.base()+"/") || strings.HasPrefix(next, "//") {
 		next = def
@@ -1045,9 +1217,9 @@ func (a *Admin) back(r *http.Request, def, done string) string {
 }
 
 // doneText: the message after a change (?done=…; a.<name>: the action's Done of t, or of the index).
-func (a *Admin) doneText(t *Table, code string) string {
+func (a *req) doneText(t *Table, code string) string {
 	if name, ok := strings.CutPrefix(code, "a."); ok {
-		acts := a.Actions
+		acts := a.actions
 		if t != nil {
 			acts = t.Actions
 		}
@@ -1056,17 +1228,11 @@ func (a *Admin) doneText(t *Table, code string) string {
 				return act.Done
 			}
 		}
-		return "Готово."
+		return a.m("done.done")
 	}
 	switch code {
-	case "saved":
-		return "Сохранено."
-	case "created":
-		return "Запись создана."
-	case "deleted":
-		return "Запись удалена."
-	case "done":
-		return "Готово."
+	case "saved", "created", "deleted", "done":
+		return a.m("done." + code)
 	}
 	return ""
 }
