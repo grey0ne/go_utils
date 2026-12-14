@@ -22,6 +22,10 @@ Rules:
   of the balancer, used by `httpx.Serve` with NODE_URL) is standard library only: keep it so
   (HTTP/2 through `http.Server.Protocols`, no x/net). Its protocol is deploy's
   `proxy/NODES.md`: change both sides together.
+- Browser subscriptions (`busx.AuthHandler`, `busx/bus.js`) follow the balancer's browser bus
+  (deploy's proxy): frames, error and close codes, the channel name rule (`ValidChannel`, the same
+  regexp in bus.js) change on both sides together. `bus.js` stays a plain script (no build, no
+  dependencies); its tests are `busx/bus_test.mjs` (node, run by `go test` when node is installed).
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).

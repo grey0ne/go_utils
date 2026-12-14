@@ -12,7 +12,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `app` | `app.Main(map[string]app.Command{"serve": …, "migrate": …})`: JSON log, context cancelled on SIGINT/SIGTERM, the command from the first argument (default `serve`); exit 1 on an error, 2 (`ExitUnknownCommand`) for an unknown command; `app help` lists the commands (one per line) unless the service defines its own `help`. With `SENTRY_DSN` set the log's errors go to Sentry (`sentryx`). |
 | `sentryx` | Errors to Sentry: `Init` (`SENTRY_DSN`, release `PROJECT_VERSION`, `SENTRY_ENVIRONMENT` default `production`), `Handler`: a slog handler reporting every record at `LevelError`+ as an event — type the message, value the error attribute (or `panic`), tag `error.type` (the innermost wrapped type), the attributes in the context `log`, the stack of the log call (so an issue is where the error was logged; a recovered panic keeps the panic's stack). `app.Main` does both and flushes before exiting: a service only logs `log.Error("…", "err", err)` — handlers' internal errors, `httpx.Recover`'s panics, background jobs. Sentry project per service: `<name>-backend`, platform `go`. |
 | `nodex` | The service as a node of the shared balancer (deploy `proxy/NODES.md`): `Serve(ctx, handler, opts)` opens one connection to the balancer (`NODE_URL`, token `NODE_TOKEN` or `BUS_TOKEN`, `NODE_INSTANCE` default the hostname), serves the handler over it (HTTP/2, the balancer is the client; WebSocket upgrades through a tunnel, hijacking handlers unchanged), reconnects, and on ctx cancel says "draining" and waits for the balancer to close the connection (`Drain`, default 25 s, as a safety net). `NODE_READY_FILE` (`ReadyFile`) is created once the node first served: the container's healthcheck. `HandleBus(fn)` carries the message bus over the same connection (busx does it). TCP ports served through the balancer (deploy `go.ports` with transport node): `nodex.ListenTCP(":25")` is `Listen(25)` in a node (else `net.Listen`), a `net.Listener` whose connections (`*nodex.Conn`) have the client's `RemoteAddr` (`*net.TCPAddr`) and `TLS()` — the TLS the balancer terminated (TLS from the first byte, or SMTP STARTTLS), nil for a plain connection: such a service needs no certificate. `httpx.Serve` uses it when `NODE_URL` is set: a service needs no change. Standard library only. |
-| `busx` | The message bus of the shared balancer (deploy.json `bus.enabled`: `BUS_URL`, `BUS_TOKEN`): `busx.FromEnv(log)` (nil without `BUS_URL` and `NODE_URL`; with `NODE_URL` the client rides the process's node connection, `nodex.HandleBus`, which must be served by `nodex.Serve`/`httpx.Serve`; else its own WebSocket to `BUS_URL`), `Subscribe(channel, handler)` (before or after `Run`; sent again after every reconnect; handlers run on the read loop and must return quickly), `OnConnect(fn)` (after every connect, once subscribed: resync what may have been missed), `Publish(ctx, channel, data)` (JSON; `ErrNotConnected` while disconnected), `go client.Run(ctx)` (reconnects, pause up to 30 s). Channels: `<PROJECT_NAME>.…` only. At most once, never echoed to the publisher, nothing stored: notifications between instances, not data that must arrive. |
+| `busx` | The message bus of the shared balancer (deploy.json `bus.enabled`: `BUS_URL`, `BUS_TOKEN`): `busx.FromEnv(log)` (nil without `BUS_URL` and `NODE_URL`; with `NODE_URL` the client rides the process's node connection, `nodex.HandleBus`, which must be served by `nodex.Serve`/`httpx.Serve`; else its own WebSocket to `BUS_URL`), `Subscribe(channel, handler)` (before or after `Run`; sent again after every reconnect; handlers run on the read loop and must return quickly), `OnConnect(fn)` (after every connect, once subscribed: resync what may have been missed), `Publish(ctx, channel, data)` (JSON; `ErrNotConnected` while disconnected), `go client.Run(ctx)` (reconnects, pause up to 30 s). Channels: `<PROJECT_NAME>.…` only. At most once, never echoed to the publisher, nothing stored: notifications between instances, not data that must arrive. Browsers subscribe too (`AuthHandler`, `BrowserScript`: see "Browser subscriptions" below). |
 | `metricsx` | Metrics for the metrics project's VictoriaMetrics (Prometheus text format): `app.Main` serves `GET /metrics` for the `serve` command on `METRICS_ADDR` (default `:9090`, a port of its own the balancer never routes; `off` disables) with go_*/process_* and `app_version_info{version}`. `HTTP` (outermost middleware) + `Routes` around every `ServeMux`: `http_requests_total{route,method,status}`, `http_request_duration_seconds{route,method}` (route = the mux pattern without the method, `unmatched` for the mux's 404). Another router (chi): `SetRoute(ctx, pattern)` from a middleware inside it. `Pool(name, pool)`: `db_pool_*`. `Query(name, d, rows, code)` (called by `db`'s tracer): `db_query_duration_seconds{query}`, `db_query_rows_total{query}`, `db_query_errors_total{query,code}`. `TaskDone(ctx, task, err)` after each run of a background task: `background_task_runs_total{task,result}`, `background_task_last_success_timestamp_seconds{task}`. A service's own metrics: `github.com/VictoriaMetrics/metrics` (`metrics.GetOrCreateCounter(...)`). The metrics project scrapes `<project>-go:9090` (its `victoriametrics/scrape.yml`). |
 | `secretkey` | The service's one secret, `SECRET_KEY`, and keys derived from it per purpose (HKDF-SHA256): `FromEnv()`, `Key.Derive(purpose, n)`, `Key.Box(purpose)` → `Seal(plaintext, additional)` / `Open` (AES-256-GCM, a random nonce in front). See "Secrets" below. |
 | `env` | Settings from the environment: `String`, `Bool`, `Int`, `Duration`, `List`, `DatabaseURL()` (`DATABASE_URL` or the `DATABASE_*` variables of the deploy module), `PublicURL("PUBLIC_URL")` (else `https://$PROJECT_DOMAIN`). |
@@ -231,6 +231,67 @@ mac := key.Derive("money cookie signatures", 32) // HMAC, other keys
 The derivation is HKDF-SHA256 with no salt and the purpose as the info, and `Box` stores nonce ‖
 AES-256-GCM — the format secstore's TOTP secrets were sealed in, so they open with
 `key.Box("secstore two-factor secrets")`.
+
+## Browser subscriptions (`busx`)
+
+Pages subscribe to the project's bus channels through the balancer itself (no centrifugo): a WebSocket at
+`wss://<the site>/_bus`, same origin as the pages, so the project's cookies go along. Services publish as
+before (`client.Publish(ctx, "money.accounts.42", payload)`; Django: `POST http://proxy:7070/publish`),
+and every subscriber of the channel gets it, services and browsers. At most once, nothing stored: a page
+re-fetches what it shows after every (re)connect.
+
+deploy.json:
+
+```json
+"bus": {
+  "enabled": true,
+  "browser": {
+    "path": "/_bus",
+    "public": ["main_page", "game.*"],
+    "auth": "/api/bus/auth"
+  }
+}
+```
+
+`path` defaults to `/_bus`; `public` patterns (an exact name or `prefix.*`, relative to the project's
+namespace) are allowed to anyone; any other channel is checked by `GET <auth>?channel=<name>` sent by the
+balancer to the backend with the browser's cookies (and `X-Bus-Auth: 1`) on every subscribe: 2xx allows,
+401/403/404 refuse, anything else is "try later". Channel names: dot-separated segments of `[a-z0-9_-]`,
+at most 200 bytes (`busx.ValidChannel`), full names (`money.accounts.42`), never secrets.
+
+The backend's check — `allow` reads the session and must have no side effects:
+
+```go
+mux.Handle("/api/bus/auth", busx.AuthHandler(func(r *http.Request, channel string) bool {
+	user := userFrom(r.Context())
+	id, ok := strings.CutPrefix(channel, "money.accounts.")
+	return ok && user != nil && store.OwnsAccount(r.Context(), user.ID, id)
+})) // 204 allowed, 403 not, 400 a bad name, 405 not GET
+```
+
+The page — `busx.BrowserScript` serves `bus.js` (`window.GreyBus`, no dependencies, no inline code):
+
+```go
+mux.Handle("GET /static/bus.js", busx.BrowserScript)
+```
+
+```html
+<script src="/static/bus.js" defer></script>
+```
+
+```js
+const bus = new GreyBus('/_bus');                 // connects on the first subscribe
+const sub = bus.subscribe('money.accounts.42', data => refresh(data), {
+  onError: (code, message) => …,  // forbidden | invalid | limit: dropped; unavailable: retried
+  onReady: () => …,               // active (after every (re)subscribe)
+});
+bus.onConnect(() => resync());    // after every (re)connect, once the subscriptions are answered
+sub.unsubscribe(); bus.close();
+```
+
+Subscribers of one channel share one subscription; reconnects pause 1 s doubling to 30 s with jitter
+(30 s after a protocol violation, close code 4002) and subscribe every channel again. The client's tests:
+`node --test busx/bus_test.mjs` (a fake WebSocket; `go test ./busx` runs them when node is installed).
 
 ## Changing it
 
