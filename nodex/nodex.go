@@ -9,7 +9,9 @@
 // connection once it has read every answer — the node never closes it itself while draining
 // (answers still queued for writing would be lost), except after Options.Drain as a safety net.
 // Upgrades (WebSocket) arrive as CONNECT streams carrying the raw HTTP/1.1 connection and are
-// served by an in-process HTTP/1.1 server, so handlers that hijack work unchanged.
+// served by an in-process HTTP/1.1 server, so handlers that hijack work unchanged. The message bus
+// rides the same connection: with a bus registered (HandleBus, busx does it) the node says "bus"
+// on the control stream and the balancer opens a full-duplex bus stream.
 //
 // httpx.Serve uses it when NODE_URL is set.
 package nodex
@@ -28,6 +30,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -35,6 +38,16 @@ const (
 	protocol     = "grey-node/1"
 	controlPath  = "/_node/control"
 	tunnelHeader = "X-Node-Tunnel"
+	busPath      = "/_node/bus"
+)
+
+// busRetry: the pause before a node announces its bus again after the stream ended while the
+// connection stays (the balancer dropped a slow subscriber). Nanoseconds; changed by the tests.
+var busRetry atomic.Int64
+
+func init() { busRetry.Store(int64(time.Second)) }
+
+const (
 	// readTimeout: no frame from the balancer for this long means it is gone (it pings an idle
 	// connection every 30 s): reconnect.
 	readTimeout = 75 * time.Second
@@ -50,14 +63,18 @@ type Options struct {
 	// Instance: this process in the balancer's logs; default the hostname (the container id).
 	Instance string
 	// Drain: how long to wait, after saying "draining", for the balancer to close the connection
-	// (default 25 s, within Docker's default 30 s stop grace period... set the service's
-	// stop_grace_period above it for long requests).
+	// (default 25 s; the container's stop grace period must be longer: deploy gives node
+	// services 30 s, Docker's default is 10 s).
 	Drain time.Duration
-	Log   *slog.Logger
+	// ReadyFile, when set, is created once the node first said "ready" and never removed: the
+	// container's healthcheck (`test -f`), so a rolling update waits for the new node to serve
+	// before it stops the old one. A balancer restart later does not make the container unhealthy.
+	ReadyFile string
+	Log       *slog.Logger
 }
 
-// FromEnv: the options of NODE_URL with NODE_TOKEN (else BUS_TOKEN) and NODE_INSTANCE (else the
-// hostname); ok is false without NODE_URL (the service listens on its port as before).
+// FromEnv: the options of NODE_URL with NODE_TOKEN (else BUS_TOKEN), NODE_INSTANCE (else the
+// hostname) and NODE_READY_FILE; ok is false without NODE_URL (the service listens on its port as before).
 func FromEnv(log *slog.Logger) (Options, bool, error) {
 	nodeURL := os.Getenv("NODE_URL")
 	if nodeURL == "" {
@@ -68,7 +85,8 @@ func FromEnv(log *slog.Logger) (Options, bool, error) {
 		return Options{}, false, errors.New("NODE_URL is set but neither NODE_TOKEN nor BUS_TOKEN is")
 	}
 	host, _ := os.Hostname()
-	return Options{URL: nodeURL, Token: token, Instance: cmp.Or(os.Getenv("NODE_INSTANCE"), host), Log: log}, true, nil
+	return Options{URL: nodeURL, Token: token, Instance: cmp.Or(os.Getenv("NODE_INSTANCE"), host),
+		ReadyFile: os.Getenv("NODE_READY_FILE"), Log: log}, true, nil
 }
 
 // Serve serves h as a node until ctx is cancelled and the node is drained; it reconnects (pause
@@ -104,10 +122,23 @@ func Serve(ctx context.Context, h http.Handler, opts Options) error {
 }
 
 type node struct {
-	opts    Options
-	url     *url.URL
-	handler http.Handler
-	tunnel  *http.Server
+	opts      Options
+	url       *url.URL
+	handler   http.Handler
+	tunnel    *http.Server
+	readyOnce sync.Once
+}
+
+// markReady creates Options.ReadyFile the first time the node is ready.
+func (n *node) markReady() {
+	if n.opts.ReadyFile == "" {
+		return
+	}
+	n.readyOnce.Do(func() {
+		if err := os.WriteFile(n.opts.ReadyFile, []byte("ready\n"), 0o644); err != nil {
+			n.opts.Log.Warn("node: ready file", "path", n.opts.ReadyFile, "err", err)
+		}
+	})
 }
 
 // session: one connection, until it ends; connected tells whether it got as far as serving.
@@ -167,12 +198,86 @@ func (n *node) upgrade(conn net.Conn) (*bufio.Reader, error) {
 	return reader, nil
 }
 
+// BusFunc serves one bus stream of the balancer's message bus (its bus.go): in carries the
+// balancer's frames, out takes the node's (every Write is sent at once), one JSON frame per line.
+// It returns when in ends or ctx is done (the stream or the connection closed).
+type BusFunc func(ctx context.Context, in io.Reader, out io.Writer) error
+
+// bus: the process's bus (one per process, like its node) and the control streams of its node
+// connections, which announce it.
+var bus struct {
+	mu       sync.Mutex
+	fn       BusFunc
+	controls map[*control]struct{}
+}
+
+// HandleBus makes fn the process's channel to the balancer's message bus over its node
+// connection (busx does this when NODE_URL is set): every connection announces "bus" on its
+// control stream, the balancer opens a bus stream and fn serves it; after a reconnect, the next
+// one. stop withdraws fn (open streams end with their contexts).
+func HandleBus(fn BusFunc) (stop func()) {
+	bus.mu.Lock()
+	bus.fn = fn
+	controls := make([]*control, 0, len(bus.controls))
+	for ctl := range bus.controls {
+		controls = append(controls, ctl)
+	}
+	bus.mu.Unlock()
+	for _, ctl := range controls {
+		ctl.announceBus()
+	}
+	return func() {
+		bus.mu.Lock()
+		bus.fn = nil
+		bus.mu.Unlock()
+	}
+}
+
+func busFunc() BusFunc {
+	bus.mu.Lock()
+	defer bus.mu.Unlock()
+	return bus.fn
+}
+
+// control: the writer of a connection's control stream.
+type control struct {
+	mu       sync.Mutex
+	w        io.Writer
+	draining bool
+	closed   bool
+}
+
+func (ctl *control) line(text string) {
+	ctl.mu.Lock()
+	defer ctl.mu.Unlock()
+	if ctl.closed {
+		return
+	}
+	if text == "draining" {
+		ctl.draining = true
+	}
+	io.WriteString(ctl.w, text+"\n") //nolint:errcheck
+	ctl.w.(http.Flusher).Flush()
+}
+
+// announceBus asks the balancer to open a bus stream (not while draining: the node is leaving).
+func (ctl *control) announceBus() {
+	ctl.mu.Lock()
+	skip := ctl.draining || ctl.closed
+	ctl.mu.Unlock()
+	if !skip && busFunc() != nil {
+		ctl.line("bus")
+	}
+}
+
 // serveStream: the control stream, tunnels, and the service's requests.
 func (n *node) serveStream(ctx context.Context, c *nodeConn) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == controlPath && r.Method == http.MethodGet:
 			n.control(ctx, c, w, r)
+		case r.URL.Path == busPath && r.Method == http.MethodPost:
+			n.serveBus(c, w, r)
 		case r.Method == http.MethodConnect && r.Header.Get(tunnelHeader) != "":
 			n.serveTunnel(w, r)
 		default:
@@ -182,16 +287,31 @@ func (n *node) serveStream(ctx context.Context, c *nodeConn) http.Handler {
 }
 
 func (n *node) control(ctx context.Context, c *nodeConn, w http.ResponseWriter, r *http.Request) {
-	flusher := w.(http.Flusher)
-	io.WriteString(w, "ready\n") //nolint:errcheck
-	flusher.Flush()
+	ctl := &control{w: w}
+	c.setControl(ctl)
+	bus.mu.Lock()
+	if bus.controls == nil {
+		bus.controls = map[*control]struct{}{}
+	}
+	bus.controls[ctl] = struct{}{}
+	bus.mu.Unlock()
+	defer func() {
+		bus.mu.Lock()
+		delete(bus.controls, ctl)
+		bus.mu.Unlock()
+		ctl.mu.Lock()
+		ctl.closed = true // the handler's writer is not used after it returns
+		ctl.mu.Unlock()
+	}()
+	ctl.line("ready")
+	n.markReady()
+	ctl.announceBus()
 	select {
 	case <-r.Context().Done():
 		return
 	case <-ctx.Done():
 	}
-	io.WriteString(w, "draining\n") //nolint:errcheck
-	flusher.Flush()
+	ctl.line("draining")
 	n.opts.Log.Info("node: draining")
 	select {
 	case <-c.done: // the balancer closed it: every answer was read
@@ -199,6 +319,45 @@ func (n *node) control(ctx context.Context, c *nodeConn, w http.ResponseWriter, 
 		n.opts.Log.Warn("node: the balancer did not close the connection in time, closing", "after", n.opts.Drain)
 		c.Close()
 	}
+}
+
+// serveBus serves a bus stream opened by the balancer with the process's BusFunc. A stream that
+// ends while the connection stays is announced again (the balancer dropped it, e.g. as slow).
+func (n *node) serveBus(c *nodeConn, w http.ResponseWriter, r *http.Request) {
+	fn := busFunc()
+	if fn == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	w.(http.Flusher).Flush()
+	err := fn(r.Context(), r.Body, &flushWriter{w: w})
+	n.opts.Log.Info("node: bus stream ended", "err", err)
+	if ctl := c.getControl(); ctl != nil {
+		time.AfterFunc(time.Duration(busRetry.Load()), func() {
+			select {
+			case <-c.done:
+			default:
+				ctl.announceBus()
+			}
+		})
+	}
+}
+
+// flushWriter: a stream's response, every Write sent at once (serialized: one frame per Write).
+type flushWriter struct {
+	mu sync.Mutex
+	w  http.ResponseWriter
+}
+
+func (f *flushWriter) Write(p []byte) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n, err := f.w.Write(p)
+	if err == nil {
+		f.w.(http.Flusher).Flush()
+	}
+	return n, err
 }
 
 // serveTunnel serves the raw HTTP/1.1 connection carried by a CONNECT stream.
@@ -220,6 +379,21 @@ type nodeConn struct {
 	r    *bufio.Reader
 	done chan struct{}
 	once sync.Once
+
+	mu  sync.Mutex
+	ctl *control
+}
+
+func (c *nodeConn) setControl(ctl *control) {
+	c.mu.Lock()
+	c.ctl = ctl
+	c.mu.Unlock()
+}
+
+func (c *nodeConn) getControl() *control {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ctl
 }
 
 func (c *nodeConn) Read(p []byte) (int, error) {

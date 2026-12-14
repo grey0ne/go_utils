@@ -1,6 +1,7 @@
 package busx
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -175,6 +176,7 @@ func TestWrongToken(t *testing.T) {
 }
 
 func TestFromEnv(t *testing.T) {
+	t.Setenv("NODE_URL", "")
 	t.Setenv("BUS_URL", "")
 	if c, err := FromEnv(quiet()); c != nil || err != nil {
 		t.Fatalf("without BUS_URL: %v %v", c, err)
@@ -187,5 +189,47 @@ func TestFromEnv(t *testing.T) {
 	t.Setenv("BUS_TOKEN", testToken)
 	if c, err := FromEnv(quiet()); c == nil || err != nil {
 		t.Fatalf("configured: %v", err)
+	}
+}
+
+func TestFromEnvNode(t *testing.T) {
+	t.Setenv("NODE_URL", "http://proxy:7070/node")
+	t.Setenv("BUS_URL", "ws://proxy:7070/bus")
+	if c, err := FromEnv(quiet()); err != nil || c == nil || !c.node {
+		t.Fatalf("with NODE_URL: %+v %v", c, err)
+	}
+}
+
+// A bus stream of the node connection: subscriptions first, then the callbacks; messages in,
+// publishes out, one JSON frame per line; the client is disconnected when the stream ends.
+func TestNodeStream(t *testing.T) {
+	c := NewNode(quiet())
+	got := make(chan string, 1)
+	c.Subscribe("demo.a", func(data json.RawMessage) { got <- string(data) })
+	connected := make(chan struct{}, 1)
+	c.OnConnect(func() { connected <- struct{}{} })
+	in, toClient := io.Pipe()
+	fromClient, out := io.Pipe()
+	done := make(chan error, 1)
+	go func() { done <- c.stream(context.Background(), in, out) }()
+	lines := bufio.NewReader(fromClient)
+	if line, _ := lines.ReadString('\n'); !strings.Contains(line, `"type":"subscribe"`) || !strings.Contains(line, `"channel":"demo.a"`) {
+		t.Fatalf("subscribe: %q", line)
+	}
+	<-connected
+	io.WriteString(toClient, `{"type":"message","channel":"demo.a","data":{"n":1}}`+"\n") //nolint:errcheck
+	if data := <-got; data != `{"n":1}` {
+		t.Fatalf("message: %s", data)
+	}
+	go c.Publish(context.Background(), "demo.b", map[string]int{"n": 2}) //nolint:errcheck
+	if line, _ := lines.ReadString('\n'); line != `{"type":"publish","channel":"demo.b","data":{"n":2}}`+"\n" {
+		t.Fatalf("publish: %q", line)
+	}
+	toClient.Close()
+	if err := <-done; !errors.Is(err, io.EOF) {
+		t.Fatalf("stream: %v", err)
+	}
+	if c.Connected() || !errors.Is(c.Publish(context.Background(), "demo.b", 1), ErrNotConnected) {
+		t.Fatal("still connected after the stream ended")
 	}
 }

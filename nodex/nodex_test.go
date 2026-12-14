@@ -144,8 +144,18 @@ func serve(t *testing.T, b *fakeBalancer) (context.CancelFunc, chan error) {
 
 func TestRequests(t *testing.T) {
 	b := newFakeBalancer(t)
-	serve(t, b)
+	ready := t.TempDir() + "/ready"
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go Serve(ctx, app(), Options{URL: b.url(), Token: testToken, Instance: "test-1", ReadyFile: ready, Log: quiet()}) //nolint:errcheck
 	n := b.next(t)
+	deadline := time.Now().Add(2 * time.Second)
+	for _, err := os.Stat(ready); err != nil; _, err = os.Stat(ready) {
+		if time.Now().After(deadline) {
+			t.Fatal("no ready file")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if n.instance != "test-1" {
 		t.Fatalf("instance %q", n.instance)
 	}
@@ -332,5 +342,66 @@ func TestStreamConnDeadline(t *testing.T) {
 	buf := make([]byte, 8)
 	if n, err := c.Read(buf); err != nil || string(buf[:n]) != "data" {
 		t.Fatalf("next read: %q %v", buf[:n], err)
+	}
+}
+
+// The bus: with a BusFunc registered the node says "bus" on the control stream; the balancer
+// opens a full-duplex bus stream served by it; a stream that ends while the connection stays is
+// announced again.
+func TestBus(t *testing.T) {
+	busRetry.Store(int64(50 * time.Millisecond))
+	t.Cleanup(func() { busRetry.Store(int64(time.Second)) })
+	stop := HandleBus(func(ctx context.Context, in io.Reader, out io.Writer) error {
+		lines := bufio.NewScanner(in)
+		for lines.Scan() {
+			io.WriteString(out, "echo "+lines.Text()+"\n") //nolint:errcheck
+		}
+		return lines.Err()
+	})
+	t.Cleanup(stop)
+	b := newFakeBalancer(t)
+	serve(t, b)
+	n := b.next(t)
+	for round := range 2 {
+		if line, err := n.control.ReadString('\n'); err != nil || line != "bus\n" {
+			t.Fatalf("round %d control: %q %v", round, line, err)
+		}
+		body, send := io.Pipe()
+		req, _ := http.NewRequest(http.MethodPost, "http://node"+busPath, body)
+		respCh := make(chan *http.Response, 1)
+		go func() {
+			resp, err := n.client.Do(req)
+			if err != nil {
+				t.Error(err)
+				close(respCh)
+				return
+			}
+			respCh <- resp
+		}()
+		io.WriteString(send, "hello\n") //nolint:errcheck
+		resp := <-respCh
+		if resp == nil {
+			t.FailNow()
+		}
+		if line, _ := bufio.NewReader(resp.Body).ReadString('\n'); line != "echo hello\n" {
+			t.Fatalf("round %d bus: %q", round, line)
+		}
+		send.Close() // the stream ends: the node announces its bus again
+		resp.Body.Close()
+	}
+}
+
+// Without a BusFunc the node never says "bus" and refuses a bus stream.
+func TestNoBus(t *testing.T) {
+	b := newFakeBalancer(t)
+	serve(t, b)
+	n := b.next(t)
+	resp, err := n.client.Post("http://node"+busPath, "", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("status %d", resp.StatusCode)
 	}
 }
