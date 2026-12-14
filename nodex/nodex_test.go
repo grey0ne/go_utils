@@ -419,3 +419,29 @@ func TestStreamConnWriteAfterFinish(t *testing.T) {
 		t.Fatalf("write after finish: %v", err)
 	}
 }
+
+// Close interrupts a pending Read and later Reads fail like a closed socket's (net.ErrClosed),
+// never with the stream's error ("body closed by handler" once the handler returned).
+func TestStreamConnReadAfterClose(t *testing.T) {
+	pr, pw := io.Pipe()
+	c := newStreamConn(pr, &pipeWriter{w: io.Discard, header: http.Header{}})
+	errs := make(chan error, 1)
+	go func() {
+		_, err := c.Read(make([]byte, 8))
+		errs <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	c.Close()
+	pw.CloseWithError(errors.New("body closed by handler"))
+	select {
+	case err := <-errs:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Fatalf("pending read: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not interrupt the read")
+	}
+	if _, err := c.Read(make([]byte, 8)); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("read after close: %v", err)
+	}
+}

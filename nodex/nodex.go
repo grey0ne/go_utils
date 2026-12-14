@@ -458,9 +458,17 @@ func newStreamConn(r io.Reader, w http.ResponseWriter) *streamConn {
 	return &streamConn{r: r, w: w, done: make(chan struct{}), wake: make(chan struct{}), results: make(chan readResult, 1)}
 }
 
+// Read after Close, or a Read that Close interrupts, fails with net.ErrClosed like a closed
+// socket's (not with the stream's own error, which servers would log as a failure).
 func (c *streamConn) Read(p []byte) (int, error) {
 	c.mu.Lock()
 	for {
+		select {
+		case <-c.done:
+			c.mu.Unlock()
+			return 0, net.ErrClosed
+		default:
+		}
 		if len(c.leftover) > 0 {
 			n := copy(p, c.leftover)
 			c.leftover = c.leftover[n:]
@@ -502,6 +510,8 @@ func (c *streamConn) Read(p []byte) (int, error) {
 			}
 		case <-expired:
 			return 0, os.ErrDeadlineExceeded // the read keeps running: its bytes come next time
+		case <-c.done:
+			return 0, net.ErrClosed
 		case <-wake:
 			c.mu.Lock()
 		}
