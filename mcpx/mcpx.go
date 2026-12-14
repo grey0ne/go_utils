@@ -19,6 +19,7 @@ package mcpx
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -64,7 +65,21 @@ func Handler(o Options) http.Handler {
 		}
 		return s
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
-	return o.Tokens.Require(o.Name, o.Hint, log.Error)(h)
+	return o.Tokens.Require(o.Name, o.Hint, log.Error)(withoutDeadlines(h))
+}
+
+// withoutDeadlines lifts the server's read and write timeouts (httpx.Serve: 30 s) for an MCP
+// request: a client's "subscriptions/listen" (SEP-2575) streams for as long as it listens, and
+// a tool may run long. With the timeouts the server cut the stream every 30 s mid-response
+// (the balancer logged "ReverseProxy read error during body copy: unexpected EOF") and the
+// client reconnected and listed the tools again. The request ends when the client goes.
+func withoutDeadlines(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Time{})
+		_ = rc.SetReadDeadline(time.Time{})
+		h.ServeHTTP(w, r)
+	})
 }
 
 var no = false

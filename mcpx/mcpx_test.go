@@ -2,11 +2,13 @@ package mcpx
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -148,5 +150,38 @@ func TestScopedTools(t *testing.T) {
 			}()
 			Handler(o)
 		}()
+	}
+}
+
+// An MCP request outlives the server's write timeout (httpx.Serve sets one): the handler lifts
+// it, so a long stream is not cut mid-response.
+func TestWithoutDeadlines(t *testing.T) {
+	slow := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		time.Sleep(300 * time.Millisecond)
+		io.WriteString(w, "data: late\n\n") //nolint:errcheck
+	})
+	for _, tc := range []struct {
+		handler http.Handler
+		whole   bool
+	}{
+		{slow, false}, // the timeout cuts it, like the 30 s of httpx.Serve did
+		{withoutDeadlines(slow), true},
+	} {
+		srv := httptest.NewUnstartedServer(tc.handler)
+		srv.Config.WriteTimeout = 100 * time.Millisecond
+		srv.Start()
+		resp, err := http.Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		srv.Close()
+		if got := err == nil && strings.Contains(string(body), "late"); got != tc.whole {
+			t.Fatalf("whole response %v (err %v, body %q), want %v", got, err, body, tc.whole)
+		}
 	}
 }
