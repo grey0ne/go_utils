@@ -1,0 +1,118 @@
+// Package counters adds the visit counters of production (Yandex Metrica, Google Analytics) to the
+// htmx pages: the script that loads them (no inline scripts: the CSP), its tag, and the sources
+// the counters need in the page's Content-Security-Policy. One list for every project, so a host
+// a counter starts to use is added once.
+//
+//	c := counters.FromEnv()                        // YANDEX_METRICA_ID, GOOGLE_ANALYTICS_ID (production only)
+//	mux.Handle("GET /static/counters.js", counters.JS)
+//	csp := "script-src 'self'" + c.ScriptSrc() + "; connect-src 'self'" + c.ConnectSrc() +
+//		"; img-src 'self' data:" + c.ImgSrc() + c.FrameSrcDirective() + "; …"
+//	{{.Counters.Tag "/static/counters.js"}}       // in <head>; nothing without counters
+package counters
+
+import (
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"encoding/hex"
+	"html/template"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/grey0ne/go_utils/env"
+)
+
+//go:embed counters.js
+var script []byte
+
+// Config holds the counters' ids; an empty id is no counter.
+type Config struct {
+	YandexMetrica   string // the counter's number
+	GoogleAnalytics string // the measurement id, G-…
+}
+
+// FromEnv reads YANDEX_METRICA_ID and GOOGLE_ANALYTICS_ID. Call it for production only: dev pages
+// must not count their visits.
+func FromEnv() Config {
+	return Config{YandexMetrica: env.String("YANDEX_METRICA_ID", ""), GoogleAnalytics: env.String("GOOGLE_ANALYTICS_ID", "")}
+}
+
+// Enabled reports whether any counter is configured.
+func (c Config) Enabled() bool { return c.YandexMetrica != "" || c.GoogleAnalytics != "" }
+
+// The counters' hosts by CSP directive. Yandex Metrica: the tag (mc.yandex.ru, its parts on
+// yastatic.net), the hits (mc.yandex.ru / .com), its pixels (yandex.ru), the frames of the
+// webvisor and the click map. Google Analytics 4 (Google's CSP guide, with Google signals): the
+// tag on googletagmanager.com, the hits on google-analytics.com, analytics.google.com (also without
+// a subdomain: "*." does not match it) and www.google.com.
+var (
+	yandex = map[string]string{
+		"script":  "https://mc.yandex.ru https://yastatic.net",
+		"connect": "https://mc.yandex.ru https://mc.yandex.com",
+		"img":     "https://mc.yandex.ru https://mc.yandex.com https://yandex.ru",
+		"frame":   "blob: https://mc.yandex.ru https://mc.yandex.com",
+	}
+	google = map[string]string{
+		"script":  "https://*.googletagmanager.com",
+		"connect": "https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com",
+		"img":     "https://*.google-analytics.com https://*.googletagmanager.com https://www.google.com",
+	}
+)
+
+func (c Config) sources(directive string) string {
+	var b strings.Builder
+	if c.YandexMetrica != "" && yandex[directive] != "" {
+		b.WriteString(" " + yandex[directive])
+	}
+	if c.GoogleAnalytics != "" && google[directive] != "" {
+		b.WriteString(" " + google[directive])
+	}
+	return b.String()
+}
+
+// ScriptSrc, ConnectSrc, ImgSrc and FrameSrc are the sources to append to those directives, each
+// with a leading space ("" without counters).
+func (c Config) ScriptSrc() string  { return c.sources("script") }
+func (c Config) ConnectSrc() string { return c.sources("connect") }
+func (c Config) ImgSrc() string     { return c.sources("img") }
+func (c Config) FrameSrc() string   { return c.sources("frame") }
+
+// FrameSrcDirective is the whole frame-src directive ("; frame-src …") when the counters need
+// frames, "" otherwise (a page without frame-src falls back to its default-src).
+func (c Config) FrameSrcDirective() string {
+	if f := c.FrameSrc(); f != "" {
+		return "; frame-src" + f
+	}
+	return ""
+}
+
+// Tag is the script's tag for <head> (src: where JS is mounted, with a version query if the page
+// busts caches); empty without counters.
+func (c Config) Tag(src string) template.HTML {
+	if !c.Enabled() {
+		return ""
+	}
+	t := `<script src="` + template.HTMLEscapeString(src) + `"`
+	if c.YandexMetrica != "" {
+		t += ` data-ym="` + template.HTMLEscapeString(c.YandexMetrica) + `"`
+	}
+	if c.GoogleAnalytics != "" {
+		t += ` data-ga="` + template.HTMLEscapeString(c.GoogleAnalytics) + `"`
+	}
+	return template.HTML(t + ` async></script>`)
+}
+
+// JS serves the script that starts the counters of its tag's data-ym / data-ga. It revalidates by
+// ETag.
+var JS http.Handler = func() http.Handler {
+	sum := sha256.Sum256(script)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Type", "text/javascript; charset=utf-8")
+		h.Set("Cache-Control", "no-cache")
+		h.Set("ETag", etag)
+		http.ServeContent(w, r, "counters.js", time.Time{}, bytes.NewReader(script))
+	})
+}()
