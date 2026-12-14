@@ -36,7 +36,9 @@
 .adminx-pager { display: flex; gap: 16px; align-items: center; margin-top: .75rem; }
 .adminx-table { overflow-x: auto; }
 .adminx table { border-collapse: collapse; width: 100%; font-size: .92em; }
-.adminx th, .adminx td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--_line); vertical-align: top; overflow-wrap: anywhere; }
+.adminx th, .adminx td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--_line); vertical-align: top; overflow-wrap: break-word; }
+.adminx th { white-space: nowrap; }
+.adminx td { max-width: 28rem; }
 .adminx td form { margin: 0; }
 .adminx-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; margin: 1rem 0; }
 .adminx-actions form { display: flex; gap: 6px; align-items: flex-end; margin: 0; }
