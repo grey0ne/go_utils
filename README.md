@@ -104,8 +104,12 @@ and extra keys, other arguments, plural categories of the language) and
 **The language in the path** (a site moved from a next-intl frontend with `localePrefix:
 'as-needed'` keeps its URLs): `PrefixMiddleware` instead of `Middleware`. The default language has
 no prefix (`/topics/x`), the others theirs (`/ru/topics/x`); the prefix is stripped before the
-routes (one route per page), `/en/x` redirects to `/x`, and with `Detect` a path without a prefix
-redirects to the preferred language (the cookie, then `Accept-Language`; GET/HEAD only). The page's
+routes (one route per page), `/en/x` redirects to `/x` (301, not stored by the browser), and with
+`Detect` a path without a prefix redirects to the language chosen explicitly — the cookie (307;
+GET/HEAD only). `Accept-Language` never redirects: `/x` is the default language's page for every
+first visit and for the crawlers (which send `Accept-Language` too: Yandex's `ru` would never see the
+default pages); `bundle.Suggest(r, cookie, lang)` names the browser's language for a hint "this
+page is in Russian" (link `SwitchPath`; the page adds `Vary: Accept-Language`). The page's
 language is remembered in the cookie (next-intl's `NEXT_LOCALE`). `Skip` paths (static files,
 sign-in, API) are left as they are.
 

@@ -25,10 +25,14 @@ import (
 // A request:
 //   - "/ru/x" (a language of the bundle, not the default): Russian; the prefix is stripped before
 //     the routes, so r.URL.Path is "/x" — the path of the page in every language;
-//   - "/en/x" (the default language with a prefix): a redirect to "/x" (307, the query kept);
-//   - "/x": the default language; with Detect, a redirect to the preferred language when it is
-//     another one (the cookie, else Accept-Language), so "/" in a Russian browser goes to "/ru"
-//     (GET and HEAD only: another method is served in the preferred language);
+//   - "/en/x" (the default language with a prefix): a permanent redirect to "/x" (301, the query
+//     kept; not cached by the browser, so the switch's "/en/x" always reaches the server and
+//     remembers the choice);
+//   - "/x": the default language; with Detect, a redirect to the language chosen explicitly — the
+//     cookie, set by a visit of a prefixed page or the switch — when it is another one (307, GET
+//     and HEAD only: another method is served in that language). The browser's Accept-Language
+//     never redirects: "/x" is the default language's page for search engines (their crawlers send
+//     Accept-Language too) and for every first visit; Suggest offers the browser's language instead;
 //   - a path of Skip: no prefix, no redirect; the language is the cookie's or the browser's
 //     (Resolve), for pages outside the localized site (sign-in, API, files).
 //
@@ -36,8 +40,8 @@ import (
 // visit of "/" after choosing English through "/en" or a link of the switch stays in English.
 type Prefixes struct {
 	Cookie Cookie
-	// Detect redirects a path without a prefix to the preferred language (next-intl's
-	// localeDetection). Without it such a path is always the default language.
+	// Detect redirects a path without a prefix to the language chosen in the cookie (never by
+	// Accept-Language). Without it such a path is always the default language.
 	Detect bool
 	// Skip reports the paths outside the localization (nil: none).
 	Skip func(path string) bool
@@ -162,7 +166,7 @@ func (b *Bundle) PrefixMiddleware(pre Prefixes) httpx.Middleware {
 			switch {
 			case lang == b.def:
 				b.remember(w, r, pre.Cookie, lang)
-				redirect(w, r, rest)
+				redirect(w, r, rest, http.StatusMovedPermanently)
 				return
 			case lang != "":
 				b.remember(w, r, pre.Cookie, lang)
@@ -171,23 +175,44 @@ func (b *Bundle) PrefixMiddleware(pre Prefixes) httpx.Middleware {
 			}
 			lang = b.def
 			if pre.Detect {
-				pref := b.Resolve(r, pre.Cookie)
-				if pref != b.def && r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Add("Vary", "Cookie")
+				chosen := b.chosen(r, pre.Cookie)
+				if chosen != "" && chosen != b.def && r.Method != http.MethodGet && r.Method != http.MethodHead {
 					// A form posted to a path without a prefix: answered, never redirected.
-					b.serve(w, r, next, pref, true)
+					b.serve(w, r, next, chosen, false)
 					return
 				}
-				if pref != b.def {
-					w.Header().Add("Vary", "Accept-Language")
-					w.Header().Add("Vary", "Cookie")
-					redirect(w, r, b.Path(pref, r.URL.Path))
+				if chosen != "" && chosen != b.def {
+					redirect(w, r, b.Path(chosen, r.URL.Path), http.StatusTemporaryRedirect)
 					return
 				}
 			}
 			b.remember(w, r, pre.Cookie, lang)
-			b.serve(w, r, next, lang, pre.Detect)
+			b.serve(w, r, next, lang, false)
 		})
 	}
+}
+
+// chosen is the language of the cookie ("" without one of the bundle).
+func (b *Bundle) chosen(r *http.Request, c Cookie) string {
+	if ck, err := r.Cookie(c.name()); err == nil {
+		return b.Find(ck.Value)
+	}
+	return ""
+}
+
+// Suggest is the browser's language (Accept-Language) for a page of PrefixMiddleware in lang, when
+// the visitor has not chosen one (no cookie) and the browser prefers another language of the bundle:
+// a hint like "Эта страница есть на русском" linking SwitchPath(suggested, path). "" otherwise. The
+// page then depends on Accept-Language: its handler adds "Vary: Accept-Language".
+func (b *Bundle) Suggest(r *http.Request, c Cookie, lang string) string {
+	if b.chosen(r, c) != "" {
+		return ""
+	}
+	if pref := b.Match(r.Header.Get("Accept-Language")); pref != "" && pref != b.Find(lang) {
+		return pref
+	}
+	return ""
 }
 
 func (b *Bundle) serve(w http.ResponseWriter, r *http.Request, next http.Handler, lang string, negotiated bool) {
@@ -215,11 +240,14 @@ func (b *Bundle) remember(w http.ResponseWriter, r *http.Request, c Cookie, lang
 		HttpOnly: true, Secure: c.Secure, SameSite: http.SameSiteLaxMode})
 }
 
-func redirect(w http.ResponseWriter, r *http.Request, p string) {
+// redirect answers with a redirect to p (the query kept), never stored by the browser: the redirects
+// depend on the cookie, or set it (a cached "/en/x" → "/x" would skip remembering the choice).
+func redirect(w http.ResponseWriter, r *http.Request, p string, code int) {
 	if r.URL.RawQuery != "" {
 		p += "?" + r.URL.RawQuery
 	}
-	http.Redirect(w, r, httpx.LocalPath(p, "/"), http.StatusTemporaryRedirect)
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, httpx.LocalPath(p, "/"), code)
 }
 
 // stripPrefix is r with "/<lang>" taken off its path (like http.StripPrefix, RawPath included).

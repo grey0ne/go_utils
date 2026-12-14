@@ -112,40 +112,46 @@ func TestPrefixMiddleware(t *testing.T) {
 		t.Errorf("/ru with the cookie: Set-Cookie %q, path %q", setCookie(w), s.path)
 	}
 
-	// The default language with a prefix: a redirect without it, the query kept, English remembered.
+	// The default language with a prefix: a permanent redirect without it, the query kept, English
+	// remembered, the redirect never stored by the browser (the switch's /en/x must reach the server).
 	w = do(h, "GET", "/en/topics/x?a=1", "Cookie", "NEXT_LOCALE=ru")
-	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/topics/x?a=1" || setCookie(w) != "en" {
-		t.Errorf("/en/topics/x: %d %q cookie %q", w.Code, w.Header().Get("Location"), setCookie(w))
+	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/topics/x?a=1" || setCookie(w) != "en" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("/en/topics/x: %d %q cookie %q cache %q", w.Code, w.Header().Get("Location"), setCookie(w), w.Header().Get("Cache-Control"))
 	}
-	if w := do(h, "GET", "/en"); w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/" {
+	if w := do(h, "GET", "/en"); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/" {
 		t.Errorf("/en: %d %q", w.Code, w.Header().Get("Location"))
 	}
 
-	// No prefix: the browser's language decides (Detect)…
-	w = do(h, "GET", "/topics/x?a=1", "Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8")
-	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/ru/topics/x?a=1" {
-		t.Errorf("Russian browser on /topics/x: %d %q", w.Code, w.Header().Get("Location"))
+	// No prefix: the browser's language never redirects (crawlers send Accept-Language too)…
+	for _, accept := range []string{"ru-RU,ru;q=0.9,en;q=0.8", "es", "de"} {
+		w = do(h, "GET", "/topics/x?a=1", "Accept-Language", accept)
+		if w.Code != 200 || s.lang != "en" || setCookie(w) != "" || w.Header().Get("Content-Language") != "en" {
+			t.Errorf("browser %q on /topics/x: %d %q cookie %q", accept, w.Code, s.lang, setCookie(w))
+		}
+		if vary := strings.Join(w.Header().Values("Vary"), ","); vary != "Cookie" {
+			t.Errorf("browser %q: Vary %q", accept, vary)
+		}
 	}
-	if w := do(h, "GET", "/", "Accept-Language", "es"); w.Header().Get("Location") != "/es" {
-		t.Errorf("Spanish browser on /: %q", w.Header().Get("Location"))
+	// …the explicit choice (the cookie) does, temporarily, not stored.
+	w = do(h, "GET", "/x?a=1", "Accept-Language", "en", "Cookie", "NEXT_LOCALE=es")
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/es/x?a=1" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("Spanish cookie: %d %q", w.Code, w.Header().Get("Location"))
 	}
-	// …unless the cookie chose English (a visit of /en or the switch).
+	if w := do(h, "GET", "/", "Cookie", "NEXT_LOCALE=ru"); w.Header().Get("Location") != "/ru" {
+		t.Errorf("Russian cookie on /: %q", w.Header().Get("Location"))
+	}
+	// English chosen: the default page whatever the browser.
 	w = do(h, "GET", "/topics/x", "Accept-Language", "ru", "Cookie", "NEXT_LOCALE=en")
 	if w.Code != 200 || s.lang != "en" || setCookie(w) != "" {
 		t.Errorf("English cookie, Russian browser: %d %q cookie %q", w.Code, s.lang, setCookie(w))
 	}
-	// The cookie wins over the browser.
-	if w := do(h, "GET", "/x", "Accept-Language", "en", "Cookie", "NEXT_LOCALE=es"); w.Header().Get("Location") != "/es/x" {
-		t.Errorf("Spanish cookie: %q", w.Header().Get("Location"))
-	}
-	// A browser of another language: the default, no cookie set.
-	w = do(h, "GET", "/x", "Accept-Language", "de")
-	if w.Code != 200 || s.lang != "en" || setCookie(w) != "" || !strings.Contains(strings.Join(w.Header().Values("Vary"), ","), "Accept-Language") {
-		t.Errorf("German browser: %d %q cookie %q vary %v", w.Code, s.lang, setCookie(w), w.Header().Values("Vary"))
-	}
-	// A form posted without a prefix is answered in the preferred language, never redirected.
-	if w := do(h, "POST", "/vote", "Accept-Language", "ru"); w.Code != 200 || s.lang != "ru" || s.path != "/vote" {
+	// A form posted without a prefix is answered in the chosen language, never redirected; without a
+	// choice in the default one.
+	if w := do(h, "POST", "/vote", "Cookie", "NEXT_LOCALE=ru"); w.Code != 200 || s.lang != "ru" || s.path != "/vote" {
 		t.Errorf("POST /vote: %d %q %q", w.Code, s.lang, s.path)
+	}
+	if w := do(h, "POST", "/vote", "Accept-Language", "ru"); w.Code != 200 || s.lang != "en" {
+		t.Errorf("POST /vote, Russian browser: %d %q", w.Code, s.lang)
 	}
 
 	// Skipped paths: untouched, the language negotiated, no cookie.
@@ -218,10 +224,38 @@ func TestSwitchPath(t *testing.T) {
 	cookie := Cookie{Name: "NEXT_LOCALE"}
 	h, _ := prefixServer(t, Prefixes{Cookie: cookie, Detect: true})
 	w := do(h, "GET", sw[0].URL, "Cookie", "NEXT_LOCALE=ru", "Accept-Language", "ru")
-	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/x" || setCookie(w) != "en" {
+	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/x" || setCookie(w) != "en" {
 		t.Fatalf("switch to en: %d %q cookie %q", w.Code, w.Header().Get("Location"), setCookie(w))
 	}
 	if w := do(h, "GET", "/x", "Cookie", "NEXT_LOCALE=en", "Accept-Language", "ru"); w.Code != 200 {
 		t.Errorf("/x after the switch: %d %q", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	b := threeLangs(t)
+	c := Cookie{Name: "NEXT_LOCALE"}
+	req := func(headers ...string) *http.Request {
+		r := httptest.NewRequest("GET", "/x", nil)
+		for i := 0; i+1 < len(headers); i += 2 {
+			r.Header.Add(headers[i], headers[i+1])
+		}
+		return r
+	}
+	for _, tc := range []struct {
+		r    *http.Request
+		lang string
+		want string
+	}{
+		{req("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.8"), "en", "ru"},
+		{req("Accept-Language", "ru"), "ru", ""},                             // already in it
+		{req("Accept-Language", "de"), "en", ""},                             // not in the bundle
+		{req(), "en", ""},                                                    // no header
+		{req("Accept-Language", "ru", "Cookie", "NEXT_LOCALE=en"), "en", ""}, // chosen
+		{req("Accept-Language", "es", "Cookie", "NEXT_LOCALE=xx"), "ru", "es"},
+	} {
+		if got := b.Suggest(tc.r, c, tc.lang); got != tc.want {
+			t.Errorf("Suggest(%v, %q) = %q, want %q", tc.r.Header, tc.lang, got, tc.want)
+		}
 	}
 }
