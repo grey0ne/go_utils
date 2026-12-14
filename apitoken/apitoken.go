@@ -38,6 +38,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/grey0ne/go_utils/db"
+
 	"github.com/grey0ne/go_utils/httpx"
 )
 
@@ -156,7 +158,7 @@ func (s *Store) Create(ctx context.Context, owner, name string) (string, Token, 
 		}
 		columns, values, args = columns+`, `+s.scopeCol, values+`, $4`, append(args, s.scope)
 	}
-	err = s.pool.QueryRow(ctx, `INSERT INTO `+s.table+` (`+columns+`) VALUES (`+values+`)
+	err = db.QueryRow(ctx, s.pool, "apitoken.create", `INSERT INTO `+s.table+` (`+columns+`) VALUES (`+values+`)
 		RETURNING id::text, created_at`, args...).Scan(&t.ID, &t.CreatedAt)
 	if err != nil {
 		return "", Token{}, err
@@ -170,7 +172,7 @@ func (s *Store) List(ctx context.Context, owner string) ([]Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `SELECT id::text, name, created_at, last_used_at FROM `+s.table+`
+	rows, err := db.Query(ctx, s.pool, "apitoken.list", `SELECT id::text, name, created_at, last_used_at FROM `+s.table+`
 		WHERE `+cond+` ORDER BY created_at DESC, id`, args...)
 	if err != nil {
 		return nil, err
@@ -188,7 +190,7 @@ func (s *Store) Revoke(ctx context.Context, owner, id string) error {
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+cond+` AND id::text = $`+strconv.Itoa(len(args)+1), append(args, id)...)
+	tag, err := db.Exec(ctx, s.pool, "apitoken.revoke", `DELETE FROM `+s.table+` WHERE `+cond+` AND id::text = $`+strconv.Itoa(len(args)+1), append(args, id)...)
 	if err != nil {
 		return err
 	}
@@ -205,7 +207,7 @@ func (s *Store) RevokeAll(ctx context.Context, owner string) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `DELETE FROM `+s.table+` WHERE `+cond, args...)
+	_, err = db.Exec(ctx, s.pool, "apitoken.revoke_all", `DELETE FROM `+s.table+` WHERE `+cond, args...)
 	return err
 }
 
@@ -233,7 +235,7 @@ func (s *Store) Identify(ctx context.Context, token string) (Identity, error) {
 		scope = s.scopeCol + `::text`
 	}
 	var id Identity
-	err := s.pool.QueryRow(ctx, `UPDATE `+s.table+` SET last_used_at = now() WHERE token_hash = $1
+	err := db.QueryRow(ctx, s.pool, "apitoken.identify", `UPDATE `+s.table+` SET last_used_at = now() WHERE token_hash = $1
 		RETURNING `+s.owner+`::text, `+scope, Hash(token)).Scan(&id.Owner, &id.Scope)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Identity{}, ErrNotFound

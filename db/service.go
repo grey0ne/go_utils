@@ -142,12 +142,12 @@ func Pending(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]strin
 	}
 	slices.Sort(names)
 	var exists bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
+	if err := QueryRow(ctx, pool, "db.migrations_exist", `SELECT to_regclass('schema_migrations') IS NOT NULL`).Scan(&exists); err != nil {
 		return nil, err
 	}
 	var done []string
 	if exists {
-		rows, err := pool.Query(ctx, `SELECT version::text FROM schema_migrations`)
+		rows, err := Query(ctx, pool, "db.migrations_applied", `SELECT version::text FROM schema_migrations`)
 		if err != nil {
 			return nil, err
 		}

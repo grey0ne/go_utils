@@ -33,6 +33,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/grey0ne/go_utils/app"
+	"github.com/grey0ne/go_utils/db"
 )
 
 // EnvAllow must be "1" for Command to write: fixtures are for dev databases (`pc load_fixtures`
@@ -148,7 +149,7 @@ func Load(ctx context.Context, pool *pgxpool.Pool, paths []string) ([]Count, err
 // table's name as Postgres prints it.
 func loadTable(ctx context.Context, tx pgx.Tx, t Table) (string, error) {
 	var name *string
-	if err := tx.QueryRow(ctx, `SELECT to_regclass($1)::text`, t.Table).Scan(&name); err != nil {
+	if err := db.QueryRow(ctx, tx, "fixtures.table", `SELECT to_regclass($1)::text`, t.Table).Scan(&name); err != nil {
 		return "", err
 	}
 	if name == nil {
@@ -181,7 +182,7 @@ func loadTable(ctx context.Context, tx pgx.Tx, t Table) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if _, err := tx.Exec(ctx, UpsertSQL(*name, cols, key), string(rows)); err != nil {
+		if _, err := db.Exec(ctx, tx, "fixtures.upsert", UpsertSQL(*name, cols, key), string(rows)); err != nil {
 			return "", fmt.Errorf("rows %d–%d: %w", start+1, end, err)
 		}
 		start = end
@@ -202,7 +203,7 @@ func rowColumns(row map[string]json.RawMessage) []string {
 // tableColumns: the table's columns and its primary key columns (in key order).
 func tableColumns(ctx context.Context, tx pgx.Tx, table string) ([]string, []string, error) {
 	var columns, key []string
-	err := tx.QueryRow(ctx, `
+	err := db.QueryRow(ctx, tx, "fixtures.columns", `
 		SELECT ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum),
 		       ARRAY(SELECT a.attname::text FROM pg_index i
 		             JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
@@ -242,7 +243,7 @@ func UpsertSQL(table string, cols, key []string) string {
 // moveSequences sets each serial/identity sequence of the table to the column's largest value,
 // so rows inserted later with generated ids do not collide with the fixtures' explicit ones.
 func moveSequences(ctx context.Context, tx pgx.Tx, table string) error {
-	rows, err := tx.Query(ctx, `
+	rows, err := db.Query(ctx, tx, "fixtures.sequences", `
 		SELECT attname::text, pg_get_serial_sequence($1, attname::text)
 		FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`, table)
 	if err != nil {
@@ -264,7 +265,7 @@ func moveSequences(ctx context.Context, tx pgx.Tx, table string) error {
 		return err
 	}
 	for _, s := range seqs {
-		if _, err := tx.Exec(ctx, `SELECT setval($1, m) FROM (SELECT max(`+Quote(s.col)+`) AS m FROM `+table+`) x WHERE m IS NOT NULL`, s.seq); err != nil {
+		if _, err := db.Exec(ctx, tx, "fixtures.setval", `SELECT setval($1, m) FROM (SELECT max(`+Quote(s.col)+`) AS m FROM `+table+`) x WHERE m IS NOT NULL`, s.seq); err != nil {
 			return err
 		}
 	}

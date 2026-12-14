@@ -10,7 +10,8 @@
 //     the mux's pattern, never the raw path: http_requests_total{route,method,status},
 //     http_request_duration_seconds{route,method}, a VictoriaMetrics histogram (vmrange buckets,
 //     histogram_quantile works on it));
-//   - Postgres: Pool(name, pool) — db_pool_* of pgxpool's statistics;
+//   - Postgres: Pool(name, pool) — db_pool_* of pgxpool's statistics; Query — db_query_* by the
+//     query's name, recorded by the tracer of the db package (db.Query and the others name them);
 //   - background tasks: TaskDone(ctx, task, err) after every run — background_task_*;
 //   - its own metrics with github.com/VictoriaMetrics/metrics (metrics.GetOrCreateCounter(
 //     `money_imports_total{bank="kaspi"}`).Inc()): the default set is what Handler writes.
@@ -27,6 +28,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
@@ -105,6 +107,38 @@ func Pool(name string, pool *pgxpool.Pool) {
 		metrics.WriteCounterUint64(w, `db_pool_canceled_acquires_total{`+l+`}`, uint64(s.CanceledAcquireCount()))
 		metrics.WriteCounterFloat64(w, `db_pool_acquire_wait_seconds_total{`+l+`}`, s.AcquireDuration().Seconds())
 	})
+}
+
+// queryMetrics: the series of one query name, created once (the hot path is a map lookup).
+type queryMetrics struct {
+	duration *metrics.Histogram
+	rows     *metrics.Counter
+}
+
+var queries sync.Map // name → *queryMetrics
+
+// Query records one database query: db_query_duration_seconds{query} (a VictoriaMetrics
+// histogram; its _count is the number of queries, its _sum their time), db_query_rows_total{query}
+// (rows returned or affected) and, when code is not "", db_query_errors_total{query,code}. name
+// and code come from fixed sets (the names written in the code, SQLSTATE codes): the db package's
+// tracer calls it.
+func Query(name string, d time.Duration, rows int64, code string) {
+	m, ok := queries.Load(name)
+	if !ok {
+		l := `{query="` + escape(name) + `"}`
+		m, _ = queries.LoadOrStore(name, &queryMetrics{
+			duration: metrics.GetOrCreateHistogram(`db_query_duration_seconds` + l),
+			rows:     metrics.GetOrCreateCounter(`db_query_rows_total` + l),
+		})
+	}
+	qm := m.(*queryMetrics)
+	qm.duration.Update(d.Seconds())
+	if rows > 0 {
+		qm.rows.Add(int(rows))
+	}
+	if code != "" {
+		metrics.GetOrCreateCounter(`db_query_errors_total{query="` + escape(name) + `",code="` + escape(code) + `"}`).Inc()
+	}
 }
 
 // TaskDone records a run of a background task (a periodic sync, a cleanup):

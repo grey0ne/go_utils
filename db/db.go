@@ -31,6 +31,9 @@ type Options struct {
 	// the old one's tables in public, which it reads as public.<table>). Empty: the URL's
 	// search_path (public by default).
 	Schema string
+	// OnUnnamed, when set, is called with the SQL of every query without a valid name (see
+	// Named); dbtest fails the test there.
+	OnUnnamed func(sql string)
 }
 
 // Open creates the pool and waits until the database answers.
@@ -42,6 +45,7 @@ func Open(ctx context.Context, databaseURL string, opts Options) (*pgxpool.Pool,
 	cfg.MaxConns = cmp.Or(opts.MaxConns, 3)
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = time.Minute
+	cfg.ConnConfig.Tracer = &tracer{onUnnamed: opts.OnUnnamed}
 	if opts.Name != "" {
 		cfg.ConnConfig.RuntimeParams["application_name"] = opts.Name
 	}
@@ -58,7 +62,7 @@ func Open(ctx context.Context, databaseURL string, opts Options) (*pgxpool.Pool,
 		err = pool.Ping(pingCtx)
 		cancel()
 		if err == nil && opts.Schema != "" {
-			if _, err = pool.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{opts.Schema}.Sanitize()); err != nil {
+			if _, err = Exec(ctx, pool, "db.create_schema", "CREATE SCHEMA IF NOT EXISTS "+pgx.Identifier{opts.Schema}.Sanitize()); err != nil {
 				pool.Close()
 				return nil, fmt.Errorf("create schema %s: %w", opts.Schema, err)
 			}
@@ -102,19 +106,19 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]strin
 		return nil, err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrationLock); err != nil {
+	if _, err := Exec(ctx, conn, "db.migrations_lock", `SELECT pg_advisory_lock($1)`, migrationLock); err != nil {
 		return nil, fmt.Errorf("lock migrations: %w", err)
 	}
-	defer conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, migrationLock) //nolint:errcheck
+	defer Exec(context.WithoutCancel(ctx), conn, "db.migrations_unlock", `SELECT pg_advisory_unlock($1)`, migrationLock) //nolint:errcheck
 
 	if err := upgradeLegacyTable(ctx, conn); err != nil {
 		return nil, fmt.Errorf("upgrade schema_migrations: %w", err)
 	}
-	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (
+	if _, err := Exec(ctx, conn, "db.migrations_table", `CREATE TABLE IF NOT EXISTS schema_migrations (
 		version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {
 		return nil, fmt.Errorf("create schema_migrations: %w", err)
 	}
-	rows, err := conn.Query(ctx, `SELECT version FROM schema_migrations`)
+	rows, err := Query(ctx, conn, "db.migrations_applied", `SELECT version FROM schema_migrations`)
 	if err != nil {
 		return nil, err
 	}
@@ -134,10 +138,10 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]strin
 			return applied, err
 		}
 		err = pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			if _, err := Exec(ctx, tx, "db.migration", string(sql)); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO schema_migrations (version) VALUES ($1)`, version)
+			_, err := Exec(ctx, tx, "db.migration_record", `INSERT INTO schema_migrations (version) VALUES ($1)`, version)
 			return err
 		})
 		if err != nil {
@@ -152,14 +156,14 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, migrations fs.FS) ([]strin
 // with the file name; greymail) into this one: the version becomes the file name without .sql.
 func upgradeLegacyTable(ctx context.Context, conn *pgxpool.Conn) error {
 	var legacy bool
-	err := conn.QueryRow(ctx, `
+	err := QueryRow(ctx, conn, "db.migrations_legacy", `
 		SELECT EXISTS (SELECT 1 FROM information_schema.columns
 		WHERE table_schema = current_schema() AND table_name = 'schema_migrations'
 		  AND column_name = 'version' AND data_type = 'integer')`).Scan(&legacy)
 	if err != nil || !legacy {
 		return err
 	}
-	_, err = conn.Exec(ctx, `
+	_, err = Exec(ctx, conn, "db.migrations_upgrade", `
 		ALTER TABLE schema_migrations ALTER COLUMN version TYPE text USING regexp_replace(name, '\.sql$', '');
 		ALTER TABLE schema_migrations DROP COLUMN name`)
 	return err

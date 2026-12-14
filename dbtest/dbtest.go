@@ -1,6 +1,9 @@
 // Package dbtest gives tests a migrated database in a schema of their own, dropped when the
 // test ends: tests of a package can run in parallel against one Postgres.
 //
+// Every query of the code under test must have a name (db.Query, db.Exec, db.Named): one without
+// fails the test. The tests' own queries (a _test.go file calling pgx directly) may go unnamed.
+//
 // The database comes from TEST_DATABASE_URL, or from the DATABASE_* variables (sslmode
 // "disable" by default: the dev container's database). Without either the test is skipped.
 //
@@ -15,6 +18,8 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -90,7 +95,11 @@ func PoolURL(t testing.TB, migrations fs.FS) (*pgxpool.Pool, string) {
 	u.RawQuery = q.Encode()
 	schemaURL := u.String()
 
-	pool, err := db.Open(ctx, schemaURL, db.Options{MaxConns: 8, Name: "dbtest"})
+	pool, err := db.Open(ctx, schemaURL, db.Options{MaxConns: 8, Name: "dbtest", OnUnnamed: func(sql string) {
+		if !AllowUnnamed && !fromTest() {
+			t.Errorf("a query without a name (db.Query/db.Exec/db.Named): %s", short(sql))
+		}
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,4 +110,37 @@ func PoolURL(t testing.TB, migrations fs.FS) (*pgxpool.Pool, string) {
 		}
 	}
 	return pool, schemaURL
+}
+
+// AllowUnnamed turns off the check of query names, for a project not yet converted to them. Set
+// it in TestMain of the packages concerned; temporary.
+var AllowUnnamed bool
+
+// fromTest: the query comes from a _test.go file — the first caller outside pgx, the db package
+// and this one.
+func fromTest() bool {
+	pcs := make([]uintptr, 64)
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(3, pcs)])
+	for {
+		f, more := frames.Next()
+		switch {
+		case strings.HasPrefix(f.Function, "github.com/jackc/pgx/"),
+			strings.HasPrefix(f.Function, "github.com/grey0ne/go_utils/db."),
+			strings.HasPrefix(f.Function, "github.com/grey0ne/go_utils/dbtest."),
+			strings.HasPrefix(f.Function, "runtime."):
+		default:
+			return strings.HasSuffix(f.File, "_test.go")
+		}
+		if !more {
+			return false
+		}
+	}
+}
+
+func short(sql string) string {
+	sql = strings.Join(strings.Fields(sql), " ")
+	if len(sql) > 200 {
+		sql = sql[:200] + "…"
+	}
+	return sql
 }
