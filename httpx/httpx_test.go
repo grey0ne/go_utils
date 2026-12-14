@@ -50,3 +50,21 @@ func TestServeAsNodeNeedsAToken(t *testing.T) {
 		t.Fatal("NODE_URL without a token accepted")
 	}
 }
+
+func TestValidUTF8(t *testing.T) {
+	h := ValidUTF8(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	for target, want := range map[string]int{
+		"/topics/велосипед": http.StatusOK,
+		"/%D0%B2?q=%D0%B2":  http.StatusOK,
+		"/%C0":              http.StatusBadRequest,
+		"/a%00b":            http.StatusBadRequest,
+		"/s?q=%C0":          http.StatusBadRequest,
+		"/s?q=%zz":          http.StatusOK, // a malformed query: left to the handler
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d", target, rec.Code)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -30,5 +31,28 @@ func TestRun(t *testing.T) {
 	}
 	if err := Run(context.Background(), log, cmds, []string{"nope"}); !errors.Is(err, ErrUnknownCommand) || !strings.Contains(err.Error(), "migrate, serve") {
 		t.Fatalf("unknown: %v", err)
+	}
+}
+
+func TestOutcome(t *testing.T) {
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	running := context.Background()
+	failed := errors.New("boom")
+	for _, c := range []struct {
+		ctx   context.Context
+		err   error
+		code  int
+		level slog.Level
+	}{
+		{running, nil, 0, slog.LevelInfo},
+		{stopped, fmt.Errorf("ping database: %w", context.Canceled), 0, slog.LevelInfo},
+		{running, context.Canceled, 1, slog.LevelError}, // cancelled by the command itself: a fault
+		{stopped, failed, 1, slog.LevelError},
+		{running, fmt.Errorf("%w: x", ErrUnknownCommand), ExitUnknownCommand, slog.LevelWarn},
+	} {
+		if code, level := outcome(c.ctx, c.err); code != c.code || level != c.level {
+			t.Errorf("%v (stopped %v): %d %v", c.err, c.ctx.Err() != nil, code, level)
+		}
 	}
 }

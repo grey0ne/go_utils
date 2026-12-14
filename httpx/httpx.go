@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/grey0ne/go_utils/nodex"
 )
@@ -88,6 +89,24 @@ func LogRequests(log *slog.Logger, quiet ...string) Middleware {
 				"duration_ms", time.Since(start).Milliseconds())
 		})
 	}
+}
+
+// ValidUTF8 answers 400 to a request whose path or query is not valid UTF-8 (or holds a NUL), so
+// such bytes never reach the handlers: Postgres refuses them in a text parameter, and a lookup by
+// a slug of the path would fail with a 500.
+func ValidUTF8(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		valid := func(v string) bool { return utf8.ValidString(v) && !strings.ContainsRune(v, 0) }
+		ok := valid(r.URL.Path)
+		if query, err := url.QueryUnescape(r.URL.RawQuery); ok && err == nil {
+			ok = valid(query)
+		}
+		if !ok {
+			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Recover answers 500 instead of dropping the connection when a handler panics.

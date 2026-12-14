@@ -50,20 +50,30 @@ func Main(commands map[string]Command) {
 	}
 	err = Run(ctx, log, commands, os.Args[1:])
 	stop()
-	code := 0
+	code, level := outcome(ctx, err)
 	if err != nil {
-		code = 1
-		if errors.Is(err, ErrUnknownCommand) {
-			code = ExitUnknownCommand
-			log.Warn("fatal", "err", err) // a typo, not a fault worth an alert
-		} else {
-			log.Error("fatal", "err", err)
-		}
+		log.Log(context.Background(), level, "fatal", "err", err)
 	}
 	if reporting {
 		sentryx.Flush()
 	}
 	os.Exit(code)
+}
+
+// outcome: the exit status of a command's result and the level it is logged at. A command stopped
+// by a signal before it was ready (cancelled while connecting or migrating) is a normal stop, not
+// a fault worth an alert; an unknown command is a typo (a warning).
+func outcome(ctx context.Context, err error) (int, slog.Level) {
+	switch {
+	case err == nil:
+		return 0, slog.LevelInfo
+	case ctx.Err() != nil && errors.Is(err, context.Canceled):
+		return 0, slog.LevelInfo
+	case errors.Is(err, ErrUnknownCommand):
+		return ExitUnknownCommand, slog.LevelWarn
+	default:
+		return 1, slog.LevelError
+	}
 }
 
 // HelpCommand lists the commands, one per line (sorted), unless the service defines its own: the
