@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/grey0ne/go_utils/nodex"
 )
 
 // Middleware wraps a handler.
@@ -108,7 +110,17 @@ func Recover(log *slog.Logger) Middleware {
 
 // Serve runs the server on addr until ctx is cancelled, then shuts it down gracefully
 // (15 s for running requests). Timeouts protect from slow clients.
+//
+// With NODE_URL set (deploy's go.transport "node") the service listens on nothing: it serves h
+// as a node of the balancer over its own connection (package nodex) and drains when ctx is
+// cancelled.
 func Serve(ctx context.Context, addr string, h http.Handler, log *slog.Logger) error {
+	if opts, ok, err := nodex.FromEnv(log); err != nil {
+		return err
+	} else if ok {
+		log.Info("serving as a node of the balancer", "url", opts.URL, "instance", opts.Instance)
+		return nodex.Serve(ctx, h, opts)
+	}
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           h,

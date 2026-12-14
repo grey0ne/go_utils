@@ -17,7 +17,10 @@ Rules:
   histograms VictoriaMetrics reads natively; deps `valyala/histogram`, `valyala/fastrand`): `app.Main`
   serves the metrics of every service on `METRICS_ADDR`.
   `busx` uses `coder/websocket` (no dependencies of its own), imported by no other package: the
-  client of the balancer's message bus (deploy's proxy, `bus.go`).
+  client of the balancer's message bus (deploy's proxy, `bus.go`). `nodex` (a service as a node
+  of the balancer, used by `httpx.Serve` with NODE_URL) is standard library only: keep it so
+  (HTTP/2 through `http.Server.Protocols`, no x/net). Its protocol is deploy's
+  `proxy/NODES.md`: change both sides together.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).

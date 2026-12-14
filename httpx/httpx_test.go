@@ -1,6 +1,8 @@
 package httpx
 
 import (
+	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -37,5 +39,14 @@ func TestMiddleware(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
 	if rec.Code != http.StatusTeapot || rec.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("ok: %d", rec.Code)
+	}
+}
+
+func TestServeAsNodeNeedsAToken(t *testing.T) {
+	t.Setenv("NODE_URL", "http://proxy:7070/node")
+	t.Setenv("NODE_TOKEN", "")
+	t.Setenv("BUS_TOKEN", "")
+	if err := Serve(context.Background(), ":0", http.NotFoundHandler(), slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+		t.Fatal("NODE_URL without a token accepted")
 	}
 }
