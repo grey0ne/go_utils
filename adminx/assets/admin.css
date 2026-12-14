@@ -1,0 +1,54 @@
+/* adminx: the administration (tables, filters, forms). Colors from the project's variables
+   (--text, --muted, --border, --surface, --accent, --danger, --success), with fallbacks. */
+.adminx { --_text: var(--text, #1d2330); --_muted: var(--muted, #6b7385); --_line: var(--border, #e1e4ea);
+  --_paper: var(--surface, #fff); --_accent: var(--accent, #2f6fed); --_danger: var(--danger, #c23a2b); --_ok: var(--success, #2ea043);
+  max-width: 1400px; margin: 0 auto; padding: 1rem; background: var(--_paper); border-radius: 8px; color: var(--_text); }
+.adminx h1 { margin: .25rem 0 .75rem; }
+.adminx-crumbs, .adminx-muted { color: var(--_muted); font-size: .9em; }
+.adminx-done { padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--_ok) 14%, transparent); }
+.adminx-error { color: var(--_danger); font-weight: 600; }
+.adminx-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 24px; }
+.adminx-group ul { margin: 0; padding-left: 1.1em; }
+.adminx-links { display: flex; gap: 8px; flex-wrap: wrap; }
+.adminx-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; margin: .75rem 0; }
+.adminx-filters label { display: flex; flex-direction: column; font-size: .9em; gap: 2px; }
+.adminx-filters input, .adminx-filters select { min-width: 10rem; }
+.adminx input[type=text], .adminx input[type=search], .adminx input[type=number], .adminx select, .adminx textarea {
+  font: inherit; color: var(--_text); background: var(--_paper); border: 1px solid var(--_line); border-radius: 8px; padding: 5px 8px; box-sizing: border-box; }
+.adminx textarea { width: 100%; }
+.adminx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+.adminx-btn { display: inline-flex; align-items: center; min-height: 2.2rem; padding: .3rem .9rem; border: 1px solid var(--_line); border-radius: 8px;
+  background: var(--_paper); color: var(--_text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.adminx-btn.primary { background: var(--_accent); border-color: var(--_accent); color: #fff; }
+.adminx-btn.danger { color: var(--_danger); border-color: var(--_danger); }
+.adminx-form { display: grid; gap: 10px; max-width: 720px; }
+.adminx-field { display: flex; flex-direction: column; gap: 3px; }
+.adminx-field input[type=text] { width: 100%; }
+.adminx-field.has-error input, .adminx-field.has-error textarea, .adminx-field.has-error select { border-color: var(--_danger); }
+.adminx-label { font-size: .9em; color: var(--_muted); }
+.adminx-ro { padding: 2px 0; overflow-wrap: anywhere; }
+.adminx-check { display: flex; align-items: center; gap: 6px; }
+.adminx-view { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; }
+.adminx-view dt { color: var(--_muted); }
+.adminx-view dd { margin: 0; overflow-wrap: anywhere; }
+.adminx-pager { display: flex; gap: 16px; align-items: center; margin-top: .75rem; }
+.adminx-table { overflow-x: auto; }
+.adminx table { border-collapse: collapse; width: 100%; font-size: .92em; }
+.adminx th, .adminx td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--_line); vertical-align: top; overflow-wrap: anywhere; }
+.adminx td form { margin: 0; }
+.adminx-actions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; margin: 1rem 0; }
+.adminx-actions form { display: flex; gap: 6px; align-items: flex-end; margin: 0; }
+.adminx-actions label { display: flex; flex-direction: column; font-size: .9em; gap: 2px; }
+.adminx form + form { margin-top: .5rem; }
+.adminx-image { display: block; width: 64px; height: 64px; object-fit: contain; background: #fff; border: 1px solid var(--_line); border-radius: 4px; }
+.adminx-image.big { width: 240px; height: auto; max-height: 320px; }
+.adminx-switch { min-width: 3.2rem; padding: .2rem .5rem; border: 1px solid var(--_line); border-radius: 999px; background: var(--_paper); cursor: pointer; font: inherit; color: var(--_muted); }
+.adminx-switch.on { background: color-mix(in srgb, var(--_ok) 18%, transparent); border-color: var(--_ok); color: var(--_text); font-weight: 600; }
+.combobox { position: relative; display: block; }
+.combobox input[type=text] { width: 100%; }
+.combobox ul[role=listbox] { position: absolute; z-index: 50; left: 0; right: 0; margin: 2px 0 0; padding: 4px 0; list-style: none;
+  background: var(--_paper); border: 1px solid var(--_line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); max-height: 260px; overflow: auto; }
+.combobox li { padding: 4px 10px; cursor: pointer; }
+.combobox li[aria-selected=true] { background: color-mix(in srgb, var(--_accent) 12%, transparent); }
+.combobox li small { color: var(--_muted); margin-left: 6px; }
+.combobox .combobox-empty { color: var(--_muted); cursor: default; }

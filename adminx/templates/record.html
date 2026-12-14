@@ -1,0 +1,45 @@
+{{define "record"}}<link rel="stylesheet" href="{{.Base}}/admin.css">
+<script src="{{.Base}}/admin.js" defer></script>
+<script src="{{.Base}}/combobox.js" defer></script>
+<section class="adminx">
+  <p class="adminx-crumbs"><a href="{{.Base}}">Администрирование</a> / <a href="{{.Base}}/{{.Table.Name}}/">{{.Table.Plural}}</a> / {{if .Create}}новая запись{{else}}#{{.Key}}{{end}}</p>
+  <h1>{{.Table.Title}} {{if .Create}}— новая запись{{else}}#{{.Key}}{{end}}</h1>
+  {{with .Site}}<p><a href="{{.}}" target="_blank" rel="noopener">Открыть на сайте</a></p>{{end}}
+  {{with .Done}}<p class="adminx-done" role="status">{{.}}</p>{{end}}
+  {{with .Error}}<p class="adminx-error" role="alert">{{.}}</p>{{end}}
+  {{if and (not .Create) (not .Table.Editable)}}
+  <dl class="adminx-view">{{range .Fields}}<dt>{{.Field.Title}}</dt><dd>{{template "adminx-ro" .}}</dd>{{end}}</dl>
+  {{else}}
+  <form class="adminx-form" method="post" action="{{if .Create}}{{.Base}}/{{.Table.Name}}/new{{else}}{{.Base}}/{{.Table.Name}}/{{.Key}}/{{end}}">
+    {{range .Fields}}{{$id := print "f-" .Field.Name}}<div class="adminx-field{{if .Error}} has-error{{end}}">
+      {{if .ReadOnly}}<span class="adminx-label">{{.Field.Title}}</span><span class="adminx-ro">{{template "adminx-ro" .}}</span>
+      {{else if eq .Kind "bool"}}<label class="adminx-check"><input type="checkbox" name="{{.Field.Name}}" id="{{$id}}"{{if .Checked}} checked{{end}}> {{.Field.Title}}</label>
+      {{else}}<label class="adminx-label" for="{{$id}}">{{.Field.Title}}{{if not .Field.Null}}{{if not .Field.Default}} *{{end}}{{end}}</label>
+        {{if eq .Kind "textarea"}}<textarea name="{{.Field.Name}}" id="{{$id}}" rows="4">{{.Value}}</textarea>
+        {{else if eq .Kind "json"}}<textarea name="{{.Field.Name}}" id="{{$id}}" rows="8" class="adminx-mono" spellcheck="false">{{.Value}}</textarea>
+        {{else if eq .Kind "select"}}<select name="{{.Field.Name}}" id="{{$id}}">{{if or .Field.Null .Field.Default}}<option value="">—</option>{{end}}{{$v := .Value}}{{range .Field.Choices}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Title}}</option>{{end}}</select>
+        {{else if .Combobox}}<span class="combobox" data-combobox data-url="{{.OptionsURL}}" data-empty="Ничего не найдено">
+          <input type="hidden" name="{{.Field.Name}}" value="{{.Value}}">
+          <input type="text" role="combobox" id="{{$id}}" value="{{if .Text}}{{.Text}}{{else}}{{.Value}}{{end}}" placeholder="название или id" autocomplete="off">
+          <ul role="listbox" hidden></ul>
+        </span>{{with .Link}} <a href="{{.}}">открыть</a>{{end}}
+        {{else if eq .Kind "number"}}<input type="text" inputmode="decimal" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}">
+        {{else if eq .Kind "time"}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}" placeholder="ГГГГ-ММ-ДД ЧЧ:ММ:СС (UTC)">
+        {{else}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}">{{with .Image}}<img class="adminx-image" src="{{.}}" alt="">{{end}}{{end}}
+      {{end}}
+      {{with .Error}}<span class="adminx-error">{{.}}</span>{{end}}
+    </div>{{end}}
+    <p><button class="adminx-btn primary">{{if .Create}}Создать{{else}}Сохранить{{end}}</button></p>
+  </form>
+  {{end}}
+  {{if not .Create}}{{with .Actions}}<div class="adminx-actions">{{range .}}<form method="post" action="{{.URL}}"{{with .Confirm}} data-confirm="{{.}}"{{end}}>
+    {{with .Input}}<label>{{.}} <input type="text" name="input" required></label>{{end}}
+    <button class="adminx-btn">{{.Title}}</button>
+  </form>{{end}}</div>{{end}}
+  {{if not .Table.NoDelete}}<form method="post" action="{{.Base}}/{{.Table.Name}}/{{.Key}}/delete" data-confirm="Удалить запись? Связанные с ней записи удалятся тоже.">
+    <button class="adminx-btn danger">Удалить</button>
+  </form>{{end}}
+  {{.Extra}}{{end}}
+</section>{{end}}
+
+{{define "adminx-ro"}}{{if .Image}}<img class="adminx-image big" src="{{.Image}}" alt="">{{else if .Link}}<a href="{{.Link}}">{{or .Text .Value}}</a>{{else}}{{or .Text "—"}}{{end}}{{end}}

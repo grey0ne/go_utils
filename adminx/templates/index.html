@@ -1,0 +1,9 @@
+{{define "index"}}<link rel="stylesheet" href="{{.Base}}/admin.css">
+<section class="adminx">
+  <h1>Администрирование</h1>
+  {{with .Links}}<p class="adminx-links">{{range .}}<a class="adminx-btn" href="{{.URL}}">{{.Title}}</a> {{end}}</p>{{end}}
+  <div class="adminx-groups">{{range .Groups}}<div class="adminx-group">
+    {{with .Title}}<h2>{{.}}</h2>{{end}}
+    <ul>{{range .Tables}}<li><a href="{{.URL}}">{{.Plural}}</a> <span class="adminx-muted">{{.Count}}</span></li>{{end}}</ul>
+  </div>{{end}}</div>
+</section>{{end}}

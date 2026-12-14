@@ -1,0 +1,34 @@
+{{define "list"}}<link rel="stylesheet" href="{{.Base}}/admin.css">
+<script src="{{.Base}}/admin.js" defer></script>
+<section class="adminx">
+  <p class="adminx-crumbs"><a href="{{.Base}}">Администрирование</a> / {{.Table.Plural}}</p>
+  <h1>{{.Table.Plural}}</h1>
+  {{with .Done}}<p class="adminx-done" role="status">{{.}}</p>{{end}}
+  <form class="adminx-filters" method="get" action="{{.Base}}/{{.Table.Name}}/">
+    {{if or .Table.Search .Table.Key}}<label>Поиск <input type="search" name="q" value="{{.Search}}"></label>{{end}}
+    {{range .Filters}}<label>{{.Title}}
+      {{if .Options}}<select name="{{.Name}}"><option value="">все</option>{{$v := .Value}}{{range .Options}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Title}}</option>{{end}}</select>
+      {{else}}<input type="number" name="{{.Name}}" value="{{.Value}}" placeholder="id">{{end}}
+    </label>{{end}}
+    <button class="adminx-btn">Найти</button>
+    {{if and (not .Table.NoCreate) .Table.Key}}<a class="adminx-btn primary" href="{{.Base}}/{{.Table.Name}}/new">Добавить</a>{{end}}
+  </form>
+  <p class="adminx-muted">Найдено: {{.Total}}</p>
+  <div class="adminx-table"><table>
+    <thead><tr>{{range .Columns}}<th scope="col">{{.Title}}</th>{{end}}<th></th></tr></thead>
+    <tbody>{{$back := .Back}}{{range .Rows}}{{$link := .Link}}<tr>{{range $i, $c := .Cells}}<td>{{template "adminx-cell" (dict $c $i $link $back)}}</td>{{end}}
+      <td>{{with .Site}}<a href="{{.}}" target="_blank" rel="noopener">на сайте</a>{{end}}</td></tr>
+    {{else}}<tr><td colspan="{{add (len .Columns) 1}}" class="adminx-muted">Нет записей</td></tr>{{end}}</tbody>
+  </table></div>
+  {{if gt .Pages 1}}<nav class="adminx-pager" aria-label="Страницы">
+    {{with .PrevURL}}<a href="{{.}}" rel="prev">← Назад</a>{{end}}
+    <span>Страница {{.Page}} из {{.Pages}}</span>
+    {{with .NextURL}}<a href="{{.}}" rel="next">Вперёд →</a>{{end}}
+  </nav>{{end}}
+</section>{{end}}
+
+{{define "adminx-cell"}}{{$c := .Cell}}{{if $c.Toggle}}<form method="post" action="{{$c.URL}}" class="adminx-toggle">
+  <input type="hidden" name="on" value="{{if $c.On}}false{{else}}true{{end}}"><input type="hidden" name="next" value="{{.Back}}">
+  <button class="adminx-switch{{if $c.On}} on{{end}}" aria-pressed="{{$c.On}}" title="{{$c.Field}}">{{if $c.On}}да{{else}}нет{{end}}</button>
+</form>{{else if $c.Image}}<img class="adminx-image" src="{{$c.Image}}" alt="" loading="lazy">{{if and (eq .Index 0) .Link}} <a href="{{.Link}}">{{$c.Text}}</a>{{end}}
+{{else if and (eq .Index 0) .Link}}<a href="{{.Link}}">{{$c.Text}}</a>{{else if $c.Link}}<a href="{{$c.Link}}">{{$c.Text}}</a>{{else}}{{$c.Text}}{{end}}{{end}}
