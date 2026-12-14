@@ -84,8 +84,10 @@ type task struct {
 
 // Scheduler runs the tasks of one instance.
 type Scheduler struct {
-	// Poll: how often due shared tasks are looked for (default 10 s); it bounds how late a
-	// shared task starts.
+	// Poll: how often due shared tasks are looked for; it bounds how late a shared task starts.
+	// Default: a sixtieth of the shortest shared interval, within 10 s … 5 min (an hourly cleanup
+	// polls every minute, not every 10 s; a 5-minute sync every 10 s). RunNow of this instance
+	// wakes it at once whatever the Poll.
 	Poll time.Duration
 	// Lease: how long a claimed run is held without being extended (default 1 min); it is
 	// extended every third of it, and bounds how soon a run of a dead instance is taken over.
@@ -182,7 +184,9 @@ func (s *Scheduler) Start(ctx context.Context) (wait func()) {
 func (s *Scheduler) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.started = true
-	s.Poll = cmp.Or(s.Poll, 10*time.Second)
+	if s.Poll == 0 {
+		s.Poll = defaultPoll(s.tasks)
+	}
 	s.Lease = cmp.Or(s.Lease, time.Minute)
 	if s.Owner == "" {
 		host, _ := os.Hostname()
@@ -220,6 +224,17 @@ func (s *Scheduler) Run(ctx context.Context) {
 		tick.Stop()
 	}
 	wg.Wait()
+}
+
+// defaultPoll: a sixtieth of the shortest shared interval, within 10 s … 5 min.
+func defaultPoll(tasks []*task) time.Duration {
+	poll := 5 * time.Minute
+	for _, t := range tasks {
+		if !t.local {
+			poll = min(poll, t.interval/60)
+		}
+	}
+	return max(poll, 10*time.Second)
 }
 
 // claim takes the due shared tasks this instance is not running; a database error is logged
