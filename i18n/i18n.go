@@ -326,9 +326,14 @@ func (l *Localizer) Funcs() template.FuncMap {
 		"thtml": l.HTML,
 		"lang":  l.Lang,
 		"langs": l.b.Langs,
-		// The language in the path (PrefixMiddleware): {{lpath "/topics/x"}}, {{range alternates .Path}}.
+		// The language in the path (PrefixMiddleware): {{lpath "/topics/x"}}, {{range alternates .Path}};
+		// {{pathIn "en" .Path}} the canonical path in a language (hreflang, sitemaps); the language
+		// switch: {{range switches .Path}} (its URL is SwitchPath, never pathIn: see SwitchPath).
 		"lpath":      l.Path,
 		"alternates": l.b.Alternates,
+		"pathIn":     l.b.Path,
+		"switchPath": l.b.SwitchPath,
+		"switches":   l.Switches,
 	}
 }
 

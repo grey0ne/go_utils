@@ -23,7 +23,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `dbtest` | `Pool(t, migrations)`: a migrated database in a schema of its own per test (`TEST_DATABASE_URL`, skipped without it). A query without a name from the code under test fails the test (the tests' own queries in `_test.go` may go unnamed; `dbtest.AllowUnnamed = true` turns it off for a project not yet converted). |
 | `greyid` | Sign-in with Grey ID: `Start` / `Finish` of the authorization code flow with PKCE, state and nonce; the ID token is verified with the provider's keys (RS256). `Account`: `Sub`, `Email`/`EmailVerified`, `Name`, `Username` (`preferred_username`: the optional public handle shared by the Grey projects, lowercase, may change), `Picture`. |
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS); `Provider.Account` (with `Username`) is who signs in next. |
-| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `alternates`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
+| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `pathIn` / `alternates` / `switches`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below). |
@@ -119,10 +119,16 @@ handler := bundle.PrefixMiddleware(i18n.Prefixes{
 <a href="{{lpath "/topics/x"}}">…</a>          <!-- /topics/x in English, /ru/topics/x in Russian -->
 <link rel="canonical" href="{{$.Origin}}{{lpath .Path}}">
 {{range alternates .Path}}<link rel="alternate" hreflang="{{.Lang}}" href="{{$.Origin}}{{.Path}}">{{end}}
-{{range alternates .Path}}<a href="{{.Path}}" hreflang="{{.Lang}}">{{.Lang}}</a>{{end}}   <!-- the switch: plain links -->
+<!-- the switch: switches, never alternates / pathIn (see below) -->
+{{range switches .Path}}<a href="{{.URL}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}
 ```
 
-`Split`, `Path`, `Alternates` do the same in Go (sitemaps, redirects).
+The switch's links always carry the language's prefix, the default one's too (`/en/x`): the prefix
+remembers the choice, then the default language's prefix redirects to `/x`. A canonical `/x` would
+not do: with `Detect` it follows the remembered language, so a visitor who once chose Russian could
+never come back to English. `pathIn` (`Path`) is for hreflang and sitemaps only.
+
+`Split`, `Path`, `SwitchPath`, `Alternates` do the same in Go (sitemaps, redirects).
 
 ## Error pages (`httpx.ErrorPages`)
 

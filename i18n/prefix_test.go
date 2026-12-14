@@ -199,3 +199,29 @@ func TestPathFuncs(t *testing.T) {
 		t.Error("nil localizer path")
 	}
 }
+
+func TestSwitchPath(t *testing.T) {
+	b := threeLangs(t)
+	for _, c := range []struct{ lang, p, want string }{
+		{"en", "/x", "/en/x"}, {"en", "/", "/en"}, {"ru", "/x?a=1", "/ru/x?a=1"}, {"ru", "/?a=1", "/ru?a=1"}, {"xx", "/x", "/x"},
+	} {
+		if got := b.SwitchPath(c.lang, c.p); got != c.want {
+			t.Errorf("SwitchPath(%q, %q) = %q, want %q", c.lang, c.p, got, c.want)
+		}
+	}
+	sw := b.Localizer("ru").Switches("/x")
+	if len(sw) != 3 || sw[0].Code != "en" || sw[0].URL != "/en/x" || sw[0].Current || !sw[2].Current || sw[2].Name != "Русский" {
+		t.Errorf("Switches = %+v", sw)
+	}
+
+	// The whole round: a visitor who chose Russian follows the switch back to the default language.
+	cookie := Cookie{Name: "NEXT_LOCALE"}
+	h, _ := prefixServer(t, Prefixes{Cookie: cookie, Detect: true})
+	w := do(h, "GET", sw[0].URL, "Cookie", "NEXT_LOCALE=ru", "Accept-Language", "ru")
+	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/x" || setCookie(w) != "en" {
+		t.Fatalf("switch to en: %d %q cookie %q", w.Code, w.Header().Get("Location"), setCookie(w))
+	}
+	if w := do(h, "GET", "/x", "Cookie", "NEXT_LOCALE=en", "Accept-Language", "ru"); w.Code != 200 {
+		t.Errorf("/x after the switch: %d %q", w.Code, w.Header().Get("Location"))
+	}
+}

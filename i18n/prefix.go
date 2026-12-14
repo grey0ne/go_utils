@@ -86,6 +86,46 @@ func (b *Bundle) Path(lang, p string) string {
 	return "/" + lang + p
 }
 
+// SwitchPath is the link of the language switch to a page in a language (PrefixMiddleware): always
+// with the language's prefix, the default one's too ("/ru/x"). The prefix remembers the choice in the
+// cookie, then a default language's prefix redirects to the canonical path ("/x"). Path("ru", "/x")
+// would not do for a switch: with Detect, a path without a prefix follows the remembered language,
+// so a visitor who chose another language once could never come back to the default one.
+func (b *Bundle) SwitchPath(lang, p string) string {
+	lang = b.Find(lang)
+	if lang == "" {
+		return p
+	}
+	if p == "/" || p == "" {
+		return "/" + lang
+	}
+	if strings.HasPrefix(p, "/?") {
+		return "/" + lang + p[1:]
+	}
+	return "/" + lang + p
+}
+
+// Switch is a language of the switch: its link to the page, whether it is the page's language.
+type Switch struct {
+	Code, Name, URL string
+	Current         bool
+}
+
+// Switches lists the languages of the switch for a page (p: its path without a prefix), the
+// localizer's language marked Current:
+//
+//	{{range switches .Path}}<a href="{{.URL}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Code}}</a>{{end}}
+func (l *Localizer) Switches(p string) []Switch {
+	if l == nil {
+		return nil
+	}
+	out := make([]Switch, len(l.b.langs))
+	for i, code := range l.b.langs {
+		out[i] = Switch{Code: code, Name: langName(code), URL: l.b.SwitchPath(code, p), Current: code == l.lang}
+	}
+	return out
+}
+
 // Alternate is a page in one of the languages (for <link rel="alternate" hreflang>).
 type Alternate struct {
 	Lang string
