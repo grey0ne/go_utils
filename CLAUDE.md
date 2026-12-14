@@ -31,6 +31,13 @@ Rules:
 - `db.Migrate` records versions as file names without `.sql` in `schema_migrations (version text)`;
   it upgrades the older integer layout in place. Never change how versions are derived: projects'
   applied migrations would run again.
+- Secrets: a service has one secret, `SECRET_KEY` (`secretkey`), and derives a key per purpose
+  (`Derive`, `Box`); no feature-specific `*_KEY` variables. `secretkey`'s derivation and `Box`
+  format are pinned by its tests: never change them (every project's sealed data depends on them).
+- Every query has a name: `db.Query/QueryRow/Exec/Queue(…, name, sql, …)`, never `pool.Query(ctx, sql)` in
+  a project's or go_utils' code (only tests may query unnamed). The name is a fixed identifier
+  `<entity>.<action>` written at the call (`accounts.list`), one per query of the code — the label
+  `query` of db_query_* and the SQL's leading comment; never built from data.
 - Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
 - Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
   raw request: every value is a series of its own.
