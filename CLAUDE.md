@@ -38,6 +38,11 @@ Rules:
   a project's or go_utils' code (only tests may query unnamed). The name is a fixed identifier
   `<entity>.<action>` written at the call (`accounts.list`), one per query of the code — the label
   `query` of db_query_* and the SQL's leading comment; never built from data.
+- Background tasks go through `tasks`: `Every` for work of the service (once per interval across
+  instances, the table `background_tasks` in a migration of the project), `Local` only for what each
+  instance does for itself; never a hand-written ticker loop in a project. A task's function is
+  idempotent (a lease may expire under a stalled instance) and does not log its own failure (the
+  scheduler does).
 - Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
 - Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
   raw request: every value is a series of its own.
