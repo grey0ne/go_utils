@@ -1,5 +1,6 @@
 // Package counters adds the visit counters of production (Yandex Metrica, Google Analytics) to the
-// htmx pages: the script that loads them (no inline scripts: the CSP), its tag, and the sources
+// htmx pages: the script that loads them (no inline scripts: the CSP; asynchronous, after the page's
+// load event, so a counter that does not answer delays nothing), its tag, and the sources
 // the counters need in the page's Content-Security-Policy. One list for every project, so a host
 // a counter starts to use is added once.
 //
