@@ -46,6 +46,7 @@ Text pairs are WCAG AA (4.5:1) in both themes: `service_test.go` checks them, `C
 | page | `<div class="page">` (`.narrow` for forms and settings) · `<header class="page-head"><h1>…</h1><div class="actions">…</div></header>` · `<p class="crumbs">` · `.hero` (a landing) · `.columns` (a grid of ≥300px) · `.stack` |
 | buttons | `<button class="button primary">` (one per form or page), `.button` (neutral), `.danger`, `.danger.primary` (irreversible), `.small`; a bare `<button>` looks like `.button`; `<button class="link">` (an action that reads as a link, `.link.danger`) |
 | forms | `<form class="form">` › `<label class="field"><span>Label</span><input>…<span class="hint">…</span></label>`, `.field.has-error` + `<span class="field-error">`, `<div class="form-error" role="alert">` (above the fields), `.form-row` (fields side by side), `.form-actions`, `<label class="checkbox">`, `<fieldset class="choice">` |
+| combobox | go_utils `httpx.Combobox` (`<div class="combobox">` with its input and listbox, filled by `combobox.js`): the dropdown, the selected option, its hint, nothing found, loading |
 | filters | `<form class="filters">` › `<label>Text<input></label>`, `.grow` for the widest |
 | surfaces | `.card` (also `<a class="card">`), `<ul class="cards">` (a grid of cards), `<ul class="list">` › `<li>` or `<li><a class="row" href>… <span class="num">…</span></a>` (the last `.num` / `.end` goes right), `<li class="more">` |
 | tables | `<div class="table-wrap"><table class="table">` (numbers: `<td class="num">`) |
@@ -56,7 +57,7 @@ Text pairs are WCAG AA (4.5:1) in both themes: `service_test.go` checks them, `C
 | agents | the tokens page: `<section class="card token-new">` (the new token, shown once), `<ul class="tokens"><li>… <form><button class="link danger">` |
 | htmx | `.htmx-indicator`, the error toast `#htmx-error.htmx-error` (go_utils `httpx.HTMXErrors`) |
 
-Utilities (`base.css`): `.muted` `.hint` `.lead` `.positive` `.negative` `.num` `.nowrap` `.text` (users' plain
+Utilities (`base.css`): `.muted` `.hint` `.lead` `.positive` `.negative` `.num` `.mono` (identifiers) `.nowrap` `.text` (users' plain
 text: `pre-line`) `.inline` `.visually-hidden` `.skip`. Inputs, selects and textareas are styled as elements.
 
 ## From the projects' former styles

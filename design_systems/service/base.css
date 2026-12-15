@@ -27,6 +27,7 @@ code, pre, kbd, samp { font-family: var(--font-mono); font-size: 0.875em; }
 :not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--radius-sm); background: var(--surface-sunken); }
 pre { margin: var(--space-3) 0; padding: var(--space-3); overflow-x: auto; background: var(--surface-sunken); border: 1px solid var(--border);
   border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { font-size: inherit; } /* <pre><code>: the size once, not twice */
 
 /* form controls: every input looks the same; components only size and place them */
 input, select, textarea {
@@ -59,6 +60,7 @@ table { border-collapse: collapse; }
 .positive { color: var(--positive); }
 .negative { color: var(--negative); }
 .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.mono { font-family: var(--font-mono); font-size: 0.875em; } /* identifiers: instances, slugs, queries */
 .nowrap { white-space: nowrap; }
 .text { white-space: pre-line; overflow-wrap: anywhere; }
 .inline { display: inline; margin: 0; }

@@ -6,3 +6,4 @@
 .swatch[data-token="danger"] { background: var(--danger); }
 .swatch.series { background: linear-gradient(90deg, var(--series-1) 0 12.5%, var(--series-2) 0 25%, var(--series-3) 0 37.5%, var(--series-4) 0 50%,
   var(--series-5) 0 62.5%, var(--series-6) 0 75%, var(--series-7) 0 87.5%, var(--series-8) 0); }
+.gallery-gap { height: 4.5rem; } /* room for the open combobox */

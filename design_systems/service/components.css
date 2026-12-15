@@ -47,7 +47,7 @@
 .form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .checkbox { display: flex; gap: var(--space-2); align-items: center; }
 fieldset.choice { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; border: 0; }
-fieldset.choice legend { margin-bottom: var(--space-1); color: var(--muted); font-size: var(--text-sm); }
+fieldset.choice legend { margin-bottom: var(--space-1); padding: 0; color: var(--muted); font-size: var(--text-sm); }
 .form-error { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); }
 .form-error ul { margin: 0; }
 .filters { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: flex-end; margin: var(--space-4) 0; }
@@ -58,7 +58,7 @@ fieldset.choice legend { margin-bottom: var(--space-1); color: var(--muted); fon
 .card { padding: var(--space-4) var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 .card > :first-child, .card > h2:first-child { margin-top: 0; }
 .card > :last-child { margin-bottom: 0; }
-.stack > .card + .card, .page > .card + .card { margin-top: var(--space-4); }
+.page > .card + .card { margin-top: var(--space-4); }
 a.card { display: block; color: var(--text); }
 a.card:hover { border-color: var(--accent); text-decoration: none; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: var(--space-4); margin: var(--space-4) 0; padding: 0; list-style: none; }
@@ -105,6 +105,7 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
 .tabs a { padding: 0.3rem 0.9rem; border-radius: calc(var(--radius) - 3px); color: var(--muted); }
 .tabs a:hover { color: var(--text); text-decoration: none; }
 .tabs a[aria-current] { background: var(--accent); color: var(--accent-text); }
+.tabs a[aria-current] .muted { color: inherit; opacity: 0.8; } /* a count inside the current tab */
 .pager { display: flex; justify-content: space-between; gap: var(--space-4); margin: var(--space-4) 0; }
 
 /* ---- the shell's own parts the pages give (go_utils httpx shell.css draws the rest) ---- */
@@ -119,6 +120,7 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
 .tokens li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .tokens li form { margin: 0 0 0 auto; }
 .token-new { border-left: 4px solid var(--success); }
+.token-new pre { user-select: all; } /* the token, copied whole */
 
 /* ---- htmx: the indicator and the error toast (go_utils httpx.HTMXErrors, element #htmx-error) ---- */
 .htmx-indicator { display: none; }
@@ -132,3 +134,15 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
   .page { padding: var(--space-4) var(--space-3) var(--space-6); }
   .table-wrap .table { font-size: var(--text-sm); }
 }
+
+/* ---- combobox (go_utils httpx.Combobox: combobox.js fills the listbox) ---- */
+.combobox { position: relative; display: block; }
+.combobox input[role="combobox"] { width: 100%; }
+.combobox [role="listbox"] { position: absolute; z-index: 20; left: 0; top: calc(100% + 2px); min-width: 100%; max-width: min(24rem, 90vw);
+  max-height: 18rem; overflow-y: auto; margin: 0; padding: var(--space-1) 0; list-style: none;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); color: var(--text); }
+.combobox [role="option"] { display: flex; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-3); cursor: pointer; white-space: nowrap; }
+.combobox [role="option"][aria-selected="true"] { background: var(--surface-sunken); }
+.combobox [role="option"] small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.combobox .combobox-empty { padding: var(--space-2) var(--space-3); color: var(--muted); }
+.combobox.is-loading input[role="combobox"] { opacity: 0.7; }

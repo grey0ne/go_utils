@@ -68,7 +68,7 @@
   <button class="link">Link button</button>
   <button class="link danger">revoke</button>
 </div>
-<nav class="tabs" aria-label="Period"><a href="#" aria-current="page">Month</a><a href="#">Quarter</a><a href="#">Year</a></nav>
+<nav class="tabs" aria-label="Period"><a href="#" aria-current="page">Month <span class="muted">12</span></a><a href="#">Quarter <span class="muted">3</span></a><a href="#">Year</a></nav>
 
 <h2 id="forms">Forms</h2>
 <form class="form card">
@@ -78,6 +78,11 @@
     <label class="field has-error"><span>Amount</span><input name="amount" value="abc" aria-invalid="true"><span class="field-error">A number, e.g. 12.50</span></label>
   </div>
   <label class="field"><span>Category</span><select><option>Food</option><option>Transport</option></select></label>
+  <label class="field"><span>Merchant</span>
+    <div class="combobox"><input type="text" role="combobox" aria-expanded="true" aria-controls="g-merchants" value="co">
+      <ul role="listbox" id="g-merchants"><li role="option" aria-selected="true">Coffee shop <small>#12</small></li><li role="option">Costco <small>#40</small></li></ul></div>
+    <span class="hint">A combobox (httpx.Combobox), shown open; the form's padding leaves it room.</span></label>
+  <div class="gallery-gap"></div>
   <label class="field"><span>Note</span><textarea rows="3" placeholder="Optional"></textarea><span class="hint">Plain text, shown to you only.</span></label>
   <label class="checkbox"><input type="checkbox" checked> Repeat every month</label>
   <div class="form-actions"><button class="button primary">Save</button><button class="button" type="button">Cancel</button></div>
@@ -97,7 +102,7 @@
 <ul class="list">
   <li><a class="row" href="#"><span>Checking account</span><span class="muted">EUR</span><span class="num positive">+1 240.00</span></a></li>
   <li><a class="row" href="#"><span>Credit card</span><span class="muted">EUR</span><span class="num negative">−312.40</span></a></li>
-  <li>A row without a link <span class="hint">· a hint</span></li>
+  <li>A row without a link <span class="hint">· a hint</span> <span class="mono">money-go:9090</span></li>
   <li class="more"><button class="link">More</button></li>
 </ul>
 <h3>Table</h3>

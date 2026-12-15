@@ -79,7 +79,7 @@ func TestGallery(t *testing.T) {
 	css := string(System.CSS()) + string(own)
 	for _, m := range regexp.MustCompile(`class="([^"]+)"`).FindAllStringSubmatch(string(html), -1) {
 		for _, c := range strings.Fields(m[1]) {
-			if strings.HasPrefix(c, "shell") || c == "gallery-swatches" {
+			if strings.HasPrefix(c, "shell") || strings.HasPrefix(c, "gallery-") {
 				continue
 			}
 			if !regexp.MustCompile(`\.` + regexp.QuoteMeta(c) + `\b`).MatchString(css) {
