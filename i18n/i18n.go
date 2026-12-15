@@ -334,6 +334,8 @@ func (l *Localizer) Funcs() template.FuncMap {
 		"pathIn":     l.b.Path,
 		"switchPath": l.b.SwitchPath,
 		"switches":   l.Switches,
+		// The language menu with the flags: {{langMenu .Path (t "Layout.language")}} (see Menu, MenuAssets).
+		"langMenu": l.Menu,
 	}
 }
 

@@ -1,0 +1,48 @@
+/* go_utils i18n: the language menu ({{langMenu .Path (t "Layout.language")}}). Its colours come from
+   the page: the design systems' tokens (--surface, --text, --muted, --border, --accent…), else the
+   older names (--paper, --line, --primary), else the browser's system colours. */
+.lang-menu {
+  --lm-surface: var(--surface, var(--paper, Canvas));
+  --lm-text: var(--text, CanvasText);
+  --lm-muted: var(--muted, GrayText);
+  --lm-border: var(--border, var(--line, rgba(127, 127, 127, .35)));
+  --lm-hover: var(--surface-sunken, rgba(127, 127, 127, .14));
+  --lm-accent: var(--accent, var(--primary, LinkText));
+  --lm-radius: var(--radius-sm, 8px);
+  position: relative; display: inline-block; font-size: .9rem; line-height: 1.2;
+}
+.lang-menu > summary {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px;
+  border: 1px solid var(--lm-border); border-radius: var(--lm-radius); background: var(--lm-surface);
+  color: var(--lm-text); cursor: pointer; list-style: none; user-select: none; font-weight: 600;
+  transition: background-color .15s ease, border-color .15s ease;
+}
+.lang-menu > summary::-webkit-details-marker { display: none; }
+.lang-menu > summary:hover, .lang-menu[open] > summary { background: var(--lm-hover); }
+.lang-menu > summary:focus-visible, .lang-menu a:focus-visible {
+  outline: 2px solid var(--lm-accent); outline-offset: 2px;
+}
+.lang-menu .lang-flag {
+  width: 20px; height: 15px; flex: none; border-radius: 3px; object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .12);
+}
+.lang-menu .lang-globe, .lang-menu .lang-chevron, .lang-menu .lang-check { flex: none; }
+.lang-menu .lang-chevron { color: var(--lm-muted); transition: transform .15s ease; }
+.lang-menu[open] .lang-chevron { transform: rotate(180deg); }
+.lang-menu .lang-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 2000; min-width: 190px;
+  margin: 0; padding: 6px; list-style: none; background: var(--lm-surface); color: var(--lm-text);
+  border: 1px solid var(--lm-border); border-radius: calc(var(--lm-radius) + 4px);
+  box-shadow: var(--shadow-pop, 0 10px 30px rgba(0, 0, 0, .18));
+}
+.lang-menu.up .lang-list { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+.lang-menu .lang-list li { margin: 0; }
+.lang-menu .lang-list a {
+  display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px;
+  border-radius: var(--lm-radius); color: var(--lm-text); text-decoration: none; font-weight: 400;
+}
+.lang-menu .lang-list a:hover { background: var(--lm-hover); }
+.lang-menu .lang-list a[aria-current] { font-weight: 600; }
+.lang-menu .lang-name { flex: 1; }
+.lang-menu .lang-check { color: var(--lm-accent); visibility: hidden; }
+.lang-menu .lang-list a[aria-current] .lang-check { visibility: visible; }

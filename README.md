@@ -25,7 +25,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `greyid/greyidtest` | A fake Grey ID for the projects' tests (signs tokens, serves JWKS); `Provider.Account` (with `Username`) is who signs in next. |
 | `counters` | The visit counters of production (Yandex Metrica, Google Analytics): `FromEnv` (`YANDEX_METRICA_ID`, `GOOGLE_ANALYTICS_ID`), the script `JS` and its `Tag`, the hosts they need in the CSP (`ScriptSrc`, `ConnectSrc`, `ImgSrc`, `FrameSrcDirective`) — one list for every project. |
 | `pwa` | The site as an installable app: `pwa.New(Config)` — the manifest (`/manifest.webmanifest`, per language by `?lang=`), with `Worker` the service worker `/sw.js` (pages always from the network, offline a "no connection" page in the path's language; `Immutable` prefixes cache first, a new `Version` drops the cache; nothing else touched) and its script `/pwa.js`; `Register(mux)`, `Tags(lang)` for `<head>` (manifest, theme color, iOS's apple-* tags), `Paths` for `i18n.SkipPrefixes`. The project keeps its icons (192, 512, a maskable 512, an apple-touch 180). |
-| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `pathIn` / `alternates` / `switches`, a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
+| `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `pathIn` / `alternates` / `switches` / `langMenu` (the language menu with the flags: `MenuAssets`), a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
 | `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`; `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below). |
@@ -126,8 +126,24 @@ handler := bundle.PrefixMiddleware(i18n.Prefixes{
 <a href="{{lpath "/topics/x"}}">…</a>          <!-- /topics/x in English, /ru/topics/x in Russian -->
 <link rel="canonical" href="{{$.Origin}}{{lpath .Path}}">
 {{range alternates .Path}}<link rel="alternate" hreflang="{{.Lang}}" href="{{$.Origin}}{{.Path}}">{{end}}
-<!-- the switch: switches, never alternates / pathIn (see below) -->
+<!-- the switch: the menu with the flags (below), or switches by hand; never alternates / pathIn -->
+{{langMenu .Path (t "Layout.language")}}
 {{range switches .Path}}<a href="{{.URL}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}
+```
+
+The language menu (`Localizer.Menu`, the template function `langMenu`): a button with the flag and
+the code of the page's language opening the list of the languages, each with its flag and its name,
+the current one checked; closed by a click outside and Escape; `"up"` as the last argument opens it
+upwards (the bottom of a sidebar). Its files are `i18n.MenuAssets`; its colours come from the page's
+tokens (`--surface`, `--text`, `--muted`, `--border`, `--accent`; `--paper`, `--line`, `--primary` of
+the older stylesheets), so it fits a design system and a project's own look alike:
+
+```go
+mux.Handle("GET "+i18n.MenuAssetsPrefix, i18n.MenuAssets)   // /static/i18n/: lang-menu.css, lang-menu.js, flags/*.svg
+```
+```html
+<link rel="stylesheet" href="/static/i18n/lang-menu.css">   <!-- before the page's stylesheet -->
+<script src="/static/i18n/lang-menu.js" defer></script>
 ```
 
 The switch's links always carry the language's prefix, the default one's too (`/en/x`): the prefix
