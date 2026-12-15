@@ -104,6 +104,7 @@ type req struct {
 }
 
 func (a *Admin) request(r *http.Request) *req {
+	a.init()
 	q := &req{Admin: a, lang: "ru", tr: func(s string) string { return s }}
 	if a.Lang != nil {
 		if l := a.Lang(r); messages[l] != nil {
@@ -189,14 +190,37 @@ func (a *Admin) base() string {
 }
 
 func (a *Admin) table(name string) (*Table, bool) {
+	a.init()
+	t, ok := a.index[name]
+	return t, ok
+}
+
+// init indexes the tables and resolves the type of every foreign key: the type of its Ref's key.
+func (a *Admin) init() {
 	a.once.Do(func() {
 		a.index = map[string]*Table{}
 		for i := range a.Tables {
-			a.index[a.Tables[i].Name] = &a.Tables[i]
+			if _, dup := a.index[a.Tables[i].Name]; !dup {
+				a.index[a.Tables[i].Name] = &a.Tables[i]
+			}
+		}
+		resolve := func(fs []Field) {
+			for i := range fs {
+				if ref, ok := a.index[fs[i].Ref]; ok && fs[i].Type == FK {
+					fs[i].refUUID = ref.KeyUUID
+				}
+			}
+		}
+		for i := range a.Tables {
+			resolve(a.Tables[i].Fields)
+			for j := range a.Tables[i].Actions {
+				resolve(a.Tables[i].Actions[j].Fields)
+			}
+		}
+		for j := range a.Actions {
+			resolve(a.Actions[j].Fields)
 		}
 	})
-	t, ok := a.index[name]
-	return t, ok
 }
 
 // Handler serves the pages under Base.
@@ -336,19 +360,32 @@ func formValue(f Field, v any) string {
 	return string(b)
 }
 
-func asInt64(v any) (int64, bool) {
+// refKey is the value of a foreign key as the text of the referenced key ("" for none): a bigint
+// is scanned as a number, a uuid as text (columns).
+func refKey(v any) string {
 	switch v := v.(type) {
 	case int64:
-		return v, true
+		return strconv.FormatInt(v, 10)
 	case int32:
-		return int64(v), true
+		return strconv.FormatInt(int64(v), 10)
 	case int16:
-		return int64(v), true
+		return strconv.FormatInt(int64(v), 10)
 	case string:
-		n, err := strconv.ParseInt(v, 10, 64)
-		return n, err == nil
+		return v
 	}
-	return 0, false
+	return ""
+}
+
+// refText names a referenced row: its title and key; a uuid (long, not for reading) only without
+// a title.
+func refText(f Field, key, title string) string {
+	switch {
+	case title == "":
+		return "#" + key
+	case f.refUUID:
+		return title
+	}
+	return title + " (#" + key + ")"
 }
 
 func (a *req) imageURL(v string) string {
@@ -362,20 +399,20 @@ func (a *req) imageURL(v string) string {
 }
 
 // refTitles names the rows the foreign keys of the rows point to: titles[table][id].
-func (a *req) refTitles(r *http.Request, t *Table, rows []Row, cols []string) (map[string]map[int64]string, error) {
-	ids := map[string][]int64{}
+func (a *req) refTitles(r *http.Request, t *Table, rows []Row, cols []string) (map[string]map[string]string, error) {
+	ids := map[string][]string{}
 	for _, name := range cols {
 		f, ok := t.Field(name)
 		if !ok || f.Type != FK {
 			continue
 		}
 		for _, row := range rows {
-			if id, ok := asInt64(row.Values[name]); ok {
+			if id := refKey(row.Values[name]); id != "" {
 				ids[f.Ref] = append(ids[f.Ref], id)
 			}
 		}
 	}
-	out := map[string]map[int64]string{}
+	out := map[string]map[string]string{}
 	for ref, list := range ids {
 		titles, err := a.titles(r.Context(), ref, list)
 		if err != nil {
@@ -399,7 +436,7 @@ type cell struct {
 	URL    string
 }
 
-func (a *req) cellOf(t *Table, name string, row Row, titles map[string]map[int64]string) cell {
+func (a *req) cellOf(t *Table, name string, row Row, titles map[string]map[string]string) cell {
 	v := row.Values[name]
 	if name == t.Key {
 		return cell{Text: formValue(Field{}, v)}
@@ -407,14 +444,10 @@ func (a *req) cellOf(t *Table, name string, row Row, titles map[string]map[int64
 	f, _ := t.Field(name)
 	switch f.Type {
 	case FK:
-		if id, ok := asInt64(v); ok {
-			text := "#" + strconv.FormatInt(id, 10)
-			if title := titles[f.Ref][id]; title != "" {
-				text = title + " (#" + strconv.FormatInt(id, 10) + ")"
-			}
-			c := cell{Text: text}
+		if id := refKey(v); id != "" {
+			c := cell{Text: refText(f, id, titles[f.Ref][id])}
 			if _, ok := a.table(f.Ref); ok {
-				c.Link = a.base() + "/" + f.Ref + "/" + strconv.FormatInt(id, 10) + "/"
+				c.Link = a.base() + "/" + f.Ref + "/" + url.PathEscape(id) + "/"
 			}
 			return c
 		}
@@ -674,7 +707,7 @@ func (a *req) filters(r *http.Request, t *Table, values map[string]string) ([]fi
 			}
 			if len(opts) <= 100 {
 				for _, o := range opts {
-					af.Options = append(af.Options, choice{strconv.FormatInt(o.ID, 10), o.Title + " (#" + strconv.FormatInt(o.ID, 10) + ")"})
+					af.Options = append(af.Options, choice{o.ID, refText(f, o.ID, o.Title)})
 				}
 			}
 		}
@@ -700,7 +733,11 @@ func (a *req) handleOptions(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []httpx.Option
 	for _, o := range opts {
-		out = append(out, httpx.Option{Value: strconv.FormatInt(o.ID, 10), Label: o.Title, Hint: "#" + strconv.FormatInt(o.ID, 10)})
+		hint := "#" + o.ID
+		if t.KeyUUID {
+			hint = ""
+		}
+		out = append(out, httpx.Option{Value: o.ID, Label: o.Title, Hint: hint})
 	}
 	httpx.WriteOptions(w, out)
 }
@@ -757,7 +794,7 @@ func (a *req) actionView(act Action, url string) actionView {
 	for _, f := range act.Fields {
 		ff := formField{Field: f}
 		if f.Type == FK {
-			if ref, ok := a.table(f.Ref); ok && ref.Key != "" && !ref.KeyUUID {
+			if ref, ok := a.table(f.Ref); ok && ref.Key != "" {
 				ff.Combobox, ff.OptionsURL = true, a.base()+"/"+f.Ref+"/options"
 			}
 		}
@@ -856,10 +893,10 @@ func (a *req) formFields(r *http.Request, t *Table, row Row) ([]formField, error
 		ff.Link, ff.Image = c.Link, c.Image
 		switch f.Type {
 		case FK:
-			if id, ok := asInt64(v); ok {
+			if id := refKey(v); id != "" {
 				ff.Text = titles[f.Ref][id]
 			}
-			if ref, ok := a.table(f.Ref); ok && ref.Key != "" && !ref.KeyUUID {
+			if ref, ok := a.table(f.Ref); ok && ref.Key != "" {
 				ff.Combobox, ff.OptionsURL = true, a.base()+"/"+f.Ref+"/options"
 			}
 		case Select:

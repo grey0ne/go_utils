@@ -21,7 +21,8 @@ const (
 	JSON     FieldType = "json"
 	// Select: one of Field.Choices.
 	Select FieldType = "choice"
-	// FK: the id of a row of Field.Ref (a table of the same Admin): a link, a combobox in the form.
+	// FK: the key of a row of Field.Ref (a table of the same Admin): a link, a combobox in the form.
+	// The column has the type of Ref's key: bigint, or uuid when Ref has KeyUUID.
 	FK FieldType = "fk"
 	// UUID: a uuid shown as text (never edited).
 	UUID FieldType = "uuid"
@@ -51,6 +52,9 @@ type Field struct {
 	Expr string
 	// Toggle: a Bool field switched right in the list (a checkbox posting at once).
 	Toggle bool
+
+	// refUUID: an FK whose Ref has a uuid key (resolved by the Admin from the descriptions).
+	refUUID bool
 }
 
 // Row is a row of a table: its key as text and the values of its fields (json and uuid as text).
@@ -90,7 +94,7 @@ func (in Input) String(name string) string {
 	return ""
 }
 
-// Int is an Int or FK value (0 for none).
+// Int is an Int value or the FK of a bigint key (0 for none); the FK of a uuid key is a String.
 func (in Input) Int(name string) int64 {
 	n, _ := strconv.ParseInt(in.String(name), 10, 64)
 	return n
@@ -147,7 +151,8 @@ type Table struct {
 	Group string
 	// Key: the primary key column ("" for a table without a single key: listed only).
 	Key string
-	// KeyUUID: the key is a uuid (otherwise bigint).
+	// KeyUUID: the key is a uuid (otherwise bigint). An FK to the table is then a uuid column too: its
+	// links, titles, filters and combobox work alike; an action reads it with Input.String.
 	KeyUUID bool
 	Fields  []Field
 	// List: the columns of the list (the key is shown first anyway).

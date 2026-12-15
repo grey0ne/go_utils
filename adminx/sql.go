@@ -47,6 +47,40 @@ func (t *Table) keyType() string {
 	return "bigint"
 }
 
+// columnType is the SQL type of a field's column (an FK: its Ref's key).
+func (f Field) columnType() string {
+	if f.Type == FK && f.refUUID {
+		return "uuid"
+	}
+	return sqlType(f.Type)
+}
+
+// validRef: v is a key of the field's Ref.
+func (f Field) validRef(v string) bool {
+	if f.refUUID {
+		return validUUID(v)
+	}
+	_, err := strconv.ParseInt(v, 10, 64)
+	return err == nil
+}
+
+func validUUID(s string) bool {
+	if len(s) != 36 {
+		return false
+	}
+	for i, c := range s {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if c != '-' {
+				return false
+			}
+		case !('0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'):
+			return false
+		}
+	}
+	return true
+}
+
 // columns is the select list: the key as text (__key), the link (__link), then every field (json
 // and uuid as text, an Expr computed).
 func (t *Table) columns() string {
@@ -66,7 +100,7 @@ func (t *Table) columns() string {
 				c += "::text"
 			}
 			cols = append(cols, c+" AS "+qi("__"+f.Name))
-		case f.Type == JSON || f.Type == UUID:
+		case f.Type == JSON || f.Type == UUID || f.Type == FK && f.refUUID:
 			cols = append(cols, qi(f.Name)+"::text AS "+qi("__"+f.Name))
 		default:
 			cols = append(cols, qi(f.Name))
@@ -127,15 +161,21 @@ func (t *Table) where(q query) (string, []any) {
 			conds = append(conds, "false")
 			continue
 		}
-		switch f.Type {
-		case FK, Int:
+		switch {
+		case f.Type == FK && f.refUUID:
+			if !validUUID(v) {
+				conds = append(conds, "false")
+				continue
+			}
+			conds = append(conds, qi(name)+" = "+arg(v)+"::uuid")
+		case f.Type == FK || f.Type == Int:
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil {
 				conds = append(conds, "false")
 				continue
 			}
 			conds = append(conds, qi(name)+" = "+arg(n))
-		case Bool:
+		case f.Type == Bool:
 			conds = append(conds, qi(name)+" = "+arg(v == "true"))
 		default:
 			conds = append(conds, qi(name)+"::text = "+arg(v))
@@ -232,7 +272,7 @@ func (a *Admin) get(ctx context.Context, t *Table, key string) (Row, error) {
 
 func validKey(t *Table, key string) bool {
 	if t.KeyUUID {
-		return len(key) == 36 && strings.Count(key, "-") == 4
+		return validUUID(key)
 	}
 	_, err := strconv.ParseInt(key, 10, 64)
 	return err == nil
@@ -268,7 +308,12 @@ func (t *Table) parse(form url.Values, create bool) (map[string]*string, map[str
 		v := raw
 		switch f.Type {
 		case Int, FK:
-			if _, err := strconv.ParseInt(raw, 10, 64); err != nil {
+			if f.Type == FK && f.refUUID {
+				if !validUUID(raw) {
+					errs[f.Name] = "err.ref"
+					continue
+				}
+			} else if _, err := strconv.ParseInt(raw, 10, 64); err != nil {
 				errs[f.Name] = "err.int"
 				continue
 			}
@@ -333,7 +378,7 @@ func (a *Admin) save(ctx context.Context, t *Table, key string, vals map[string]
 		}
 		args = append(args, v)
 		cols = append(cols, qi(f.Name))
-		exprs = append(exprs, "$"+strconv.Itoa(len(args))+"::text::"+sqlType(f.Type))
+		exprs = append(exprs, "$"+strconv.Itoa(len(args))+"::text::"+f.columnType())
 	}
 	var out string
 	var err error
@@ -431,21 +476,25 @@ func (t *Table) titleSQL() string {
 	return "'#' || " + qi(t.Key)
 }
 
-// titles names rows of a table by their ids (the links of foreign keys).
-func (a *Admin) titles(ctx context.Context, table string, ids []int64) (map[int64]string, error) {
+// titles names rows of a table by their keys (the links of foreign keys).
+func (a *Admin) titles(ctx context.Context, table string, ids []string) (map[string]string, error) {
 	t, ok := a.table(table)
-	out := map[int64]string{}
-	if !ok || t.Key == "" || t.KeyUUID || len(ids) == 0 {
+	out := map[string]string{}
+	if !ok || t.Key == "" {
 		return out, nil
 	}
-	rows, err := db.Query(ctx, a.DB, "admin.titles", `SELECT `+qi(t.Key)+`, (`+t.titleSQL()+`)::text FROM `+qi(t.Name)+
-		` WHERE `+qi(t.Key)+` = ANY($1)`, ids)
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !validKey(t, id) })
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.Query(ctx, a.DB, "admin.titles", `SELECT `+qi(t.Key)+`::text, (`+t.titleSQL()+`)::text FROM `+qi(t.Name)+
+		` WHERE `+qi(t.Key)+` = ANY($1::text[]::`+t.keyType()+`[])`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id int64
+		var id string
 		var title *string
 		if err := rows.Scan(&id, &title); err != nil {
 			return nil, err
@@ -459,17 +508,17 @@ func (a *Admin) titles(ctx context.Context, table string, ids []int64) (map[int6
 
 // option is a row offered by the combobox of a foreign key.
 type option struct {
-	ID    int64
+	ID    string
 	Title string
 }
 
 // options finds rows of a table by a part of their title or by id (the combobox, the filters).
 func (a *Admin) options(ctx context.Context, table, q string, limit int) ([]option, error) {
 	t, ok := a.table(table)
-	if !ok || t.Key == "" || t.KeyUUID {
+	if !ok || t.Key == "" {
 		return nil, ErrNotFound
 	}
-	rows, err := db.Query(ctx, a.DB, "admin.options", `SELECT `+qi(t.Key)+`, (`+t.titleSQL()+`)::text FROM `+qi(t.Name)+
+	rows, err := db.Query(ctx, a.DB, "admin.options", `SELECT `+qi(t.Key)+`::text, (`+t.titleSQL()+`)::text FROM `+qi(t.Name)+
 		` WHERE $1 = '' OR (`+t.titleSQL()+`)::text ILIKE $2 OR `+qi(t.Key)+`::text = $1 ORDER BY `+qi(t.Key)+` DESC LIMIT $3`,
 		q, "%"+likeEscape(q)+"%", limit)
 	if err != nil {
