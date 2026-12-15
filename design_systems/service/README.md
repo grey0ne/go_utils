@@ -1,8 +1,8 @@
 # service — the design system of the service projects
 
 The tools of the Grey projects: money, mail, metrics, todo, feedback. Pages to work in: dense,
-calm, the data first; light and dark by the browser's preference; the project's brand is the only
-colour of its own. The catalogue: `/static/ds/service/gallery.html` of any project using it.
+calm, the data first; light and dark by the browser's preference; one accent, the service blue,
+for all of them (`--brand` exists for a project of the class that needs another). The catalogue: `/static/ds/service/gallery.html` of any project using it.
 
 ```go
 mux.Handle("GET "+service.System.Prefix(), service.System)
@@ -13,12 +13,12 @@ mux.Handle("GET "+service.System.Prefix(), service.System)
 <link rel="stylesheet" href="/static/app.css?v=…">
 ```
 ```css
-/* app.css: the brand, then only what is the project's own */
-:root { --brand: #7c4dde; --brand-dark: #a37fff; }
+/* app.css: only what is the project's own. The service projects share the default blue; a
+   project of the class sets --brand / --brand-dark only for a reason of its own. */
 ```
 ```go
-func TestBrand(t *testing.T) { // the brand reads on the surfaces and under its text, in both themes
-	if err := service.CheckBrand(service.Brand{Light: "#7c4dde", Dark: "#a37fff"}); err != nil {
+func TestBrand(t *testing.T) { // with a --brand of its own: it reads on the surfaces and under its text
+	if err := service.CheckBrand(service.Brand{Light: "#0f7b6c", Dark: "#3fc1ad"}); err != nil {
 		t.Fatal(err)
 	}
 }
