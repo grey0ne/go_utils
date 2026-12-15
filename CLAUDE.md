@@ -26,6 +26,11 @@ Rules:
   (deploy's proxy): frames, error and close codes, the channel name rule (`ValidChannel`, the same
   regexp in bus.js) change on both sides together. `bus.js` stays a plain script (no build, no
   dependencies); its tests are `busx/bus_test.mjs` (node, run by `go test` when node is installed).
+- `design_systems`: a shared system is for a class of projects (`service`), never named after a project and with no
+  project's names, routes or texts; a project's look of its own stays in the project, built with `designsystem.New`.
+  Every system keeps `designsystem.Contract` and passes `Check`; colours, sizes and radii are tokens; light and dark
+  read at WCAG AA (the system's tests). A component is added with its `gallery.html` entry and its README row; tokens
+  and classes are renamed only with a note in the tag message (every project of the class takes the change).
 - `adminx` keeps the projects' administrations generic: a project describes its tables and gives its
   layout; what is specific stays in the project (its `Actions`, `Extra`). Identifiers of its SQL come only
   from the descriptions, every value of a request is a parameter; its own texts in ru, en, kk (`i18n.go`; Russian by default), the project's through `Admin.T`.

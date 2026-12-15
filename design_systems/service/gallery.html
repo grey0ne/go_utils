@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Service design system — gallery</title>
+<link rel="stylesheet" href="service.css">
+<link rel="stylesheet" href="/static/shell.css">
+<link rel="stylesheet" href="gallery.css">
+<script src="/static/shell.js" defer></script>
+</head>
+<body>
+<!-- The catalogue of the service design system (go_utils design_systems/service): every component
+     with its markup as the projects write it. Served by every project at /static/ds/service/gallery.html. -->
+<div class="shell" data-shell>
+<header class="shell-bar">
+  <button type="button" class="shell-burger" data-shell-toggle aria-controls="shell-nav" aria-expanded="false" aria-label="Menu"><span></span></button>
+  <a class="shell-brand" href="#"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="currentColor"/></svg><span>Service</span></a>
+</header>
+<aside class="shell-nav" id="shell-nav" aria-label="Sections">
+  <div class="shell-head">
+    <a class="shell-brand" href="#"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="currentColor"/></svg><span>Service</span></a>
+    <button type="button" class="shell-close" data-shell-close aria-label="Close the menu">×</button>
+  </div>
+  <nav class="shell-links">
+    <a href="#tokens" aria-current="page">Tokens <span class="shell-count">9</span></a>
+    <a href="#buttons">Buttons</a>
+    <a href="#forms">Forms</a>
+    <a href="#surfaces">Cards, lists, tables</a>
+    <a href="#messages">Messages</a>
+    <span class="shell-section">Account</span>
+    <a href="#agents">Access for agents</a>
+  </nav>
+  <div class="shell-foot">
+    <nav class="langs" aria-label="Language"><a href="#" aria-current="true">en</a><a href="#">ru</a></nav>
+    <span class="shell-user">Ada Lovelace</span>
+    <form><button class="link">Sign out</button></form>
+  </div>
+</aside>
+<div class="shell-backdrop" data-shell-close></div>
+<main class="shell-main" id="content">
+<div class="page">
+
+<header class="page-head">
+  <div><p class="crumbs"><a href="#">Grey</a> / Design systems</p><h1>Service design system</h1></div>
+  <div class="actions"><a class="button" href="#">Secondary</a><button class="button primary">Primary action</button></div>
+</header>
+<p class="lead">The tokens and components of the service projects. A project sets only <code>--brand</code> and <code>--brand-dark</code>.</p>
+
+<h2 id="tokens">Tokens</h2>
+<ul class="cards gallery-swatches">
+  <li><div class="card"><strong>--accent</strong><div class="swatch" data-token="accent"></div></div></li>
+  <li><div class="card"><strong>--success</strong><div class="swatch" data-token="success"></div></div></li>
+  <li><div class="card"><strong>--warning</strong><div class="swatch" data-token="warning"></div></div></li>
+  <li><div class="card"><strong>--danger</strong><div class="swatch" data-token="danger"></div></div></li>
+  <li><div class="card"><strong>--series-1…8</strong><div class="swatch series"></div></div></li>
+</ul>
+
+<h2 id="buttons">Buttons and tabs</h2>
+<div class="actions">
+  <button class="button primary">Save</button>
+  <button class="button">Cancel</button>
+  <button class="button danger">Delete</button>
+  <button class="button danger primary">Delete for good</button>
+  <button class="button small">Small</button>
+  <button class="button" disabled>Disabled</button>
+  <button class="link">Link button</button>
+  <button class="link danger">revoke</button>
+</div>
+<nav class="tabs" aria-label="Period"><a href="#" aria-current="page">Month</a><a href="#">Quarter</a><a href="#">Year</a></nav>
+
+<h2 id="forms">Forms</h2>
+<form class="form card">
+  <div class="form-error" role="alert">Check the fields marked below.</div>
+  <div class="form-row">
+    <label class="field"><span>Name</span><input name="name" value="Groceries"></label>
+    <label class="field has-error"><span>Amount</span><input name="amount" value="abc" aria-invalid="true"><span class="field-error">A number, e.g. 12.50</span></label>
+  </div>
+  <label class="field"><span>Category</span><select><option>Food</option><option>Transport</option></select></label>
+  <label class="field"><span>Note</span><textarea rows="3" placeholder="Optional"></textarea><span class="hint">Plain text, shown to you only.</span></label>
+  <label class="checkbox"><input type="checkbox" checked> Repeat every month</label>
+  <div class="form-actions"><button class="button primary">Save</button><button class="button" type="button">Cancel</button></div>
+</form>
+<form class="filters">
+  <label class="grow">Search<input type="search" placeholder="Description, merchant"></label>
+  <label>Account<select><option>All</option></select></label>
+  <label>From<input type="date"></label>
+</form>
+
+<h2 id="surfaces">Cards, lists, tables</h2>
+<div class="columns">
+  <div class="card"><h2>Card</h2><p>Content on a surface. <span class="badge">default</span> <span class="badge accent">accent</span> <span class="badge success">done</span> <span class="badge warning">paused</span> <span class="badge danger">failed</span></p></div>
+  <a class="card" href="#"><h2>A card that is a link</h2><p class="muted">Its border takes the accent on hover.</p></a>
+</div>
+<h3>List</h3>
+<ul class="list">
+  <li><a class="row" href="#"><span>Checking account</span><span class="muted">EUR</span><span class="num positive">+1 240.00</span></a></li>
+  <li><a class="row" href="#"><span>Credit card</span><span class="muted">EUR</span><span class="num negative">−312.40</span></a></li>
+  <li>A row without a link <span class="hint">· a hint</span></li>
+  <li class="more"><button class="link">More</button></li>
+</ul>
+<h3>Table</h3>
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>Date</th><th>Description</th><th class="num">Amount</th></tr></thead>
+  <tbody>
+    <tr><td class="nowrap">Dec 14</td><td>Coffee shop</td><td class="num negative">−4.20</td></tr>
+    <tr><td class="nowrap">Dec 12</td><td>Salary</td><td class="num positive">+3 100.00</td></tr>
+  </tbody>
+</table></div>
+<nav class="pager"><a href="#">← Newer</a><a href="#">Older →</a></nav>
+
+<h2 id="messages">Messages</h2>
+<div class="notice"><strong>Info.</strong> The import runs in the background.</div>
+<div class="notice success">Saved.</div>
+<div class="notice warning">The bank connection expires in 3 days.</div>
+<div class="notice danger">The source did not answer.</div>
+<div class="card"><p class="empty">Nothing here yet.</p></div>
+
+<h2 id="agents">Access for agents</h2>
+<section class="card token-new" role="status"><h3>Token “laptop” created</h3><p>Copy it now: it is shown only once.</p><pre><code>service_3f9c…</code></pre></section>
+<ul class="tokens">
+  <li><strong>laptop</strong> <span class="muted">Dec 14, 2026 · used Dec 15, 2026</span><form><button class="link danger">revoke</button></form></li>
+  <li><strong>Claude Code</strong> <span class="muted">Dec 1, 2026</span><form><button class="link danger">revoke</button></form></li>
+</ul>
+
+<h2>Text</h2>
+<p>Body text with a <a href="#">link</a>, <code>inline code</code>, <span class="muted">muted</span> and <span class="hint">hint</span> text.</p>
+<pre><code>claude mcp add --transport http service https://service.grey.one/mcp</code></pre>
+
+</div>
+</main>
+</div>
+<div class="htmx-error" role="alert"><span>An htmx error toast (#htmx-error).</span><button type="button" aria-label="Close">×</button></div>
+</body>
+</html>

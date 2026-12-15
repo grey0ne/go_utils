@@ -1,0 +1,108 @@
+/* The service design system (go_utils design_systems/service): the tokens of the service projects
+   (money, mail, metrics, todo, feedback…). Light and dark by the browser's preference.
+
+   A project sets only its brand, in its own stylesheet (after the system):
+     :root { --brand: #7c4dde; --brand-dark: #a37fff; }
+   optionally --brand-text / --brand-dark-text (the text on the brand, white / near black by default).
+   Everything else comes from here; components never use a colour that is not a token. */
+
+:root {
+  color-scheme: light dark;
+
+  /* surfaces and text */
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-sunken: #f0f2f5;
+  --text: #1d2330;
+  --muted: #687083;
+  --border: #e1e4ea;
+  --border-strong: #c9ced8;
+
+  /* the accent: the project's brand, the service blue by default */
+  --accent: var(--brand, #2b68e0);
+  --accent-text: var(--brand-text, #ffffff);
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
+
+  /* statuses: the colour of the text or the line, and its soft background */
+  --success: #157a44;
+  --success-soft: #e6f4ec;
+  --warning: #9a6100;
+  --warning-soft: #fdf3dc;
+  --danger: #c23a2b;
+  --danger-soft: #fbe9e7;
+  --danger-text: #ffffff;
+  --info: var(--accent);
+  --info-soft: var(--accent-soft);
+  /* signs of amounts and changes (money, metrics) */
+  --positive: var(--success);
+  --negative: var(--danger);
+
+  /* data series: a validated categorical palette, used in this order */
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --grid: #eceef2;
+
+  /* shape and depth */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --shadow-pop: 0 6px 24px rgb(0 0 0 / 0.12);
+
+  /* space: 4 px steps */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-8: 3rem;
+
+  /* type */
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.85rem;
+  --text-md: 15px;
+  --text-lg: 1.1rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2.2rem;
+  --leading: 1.5;
+
+  /* layout */
+  --page-width: 980px;
+  --page-narrow: 680px;
+  --control-height: 2.25rem;
+  --focus-ring: 2px solid var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171d;
+    --surface: #1c2028;
+    --surface-sunken: #171a21;
+    --text: #e6e9ef;
+    --muted: #949cad;
+    --border: #2d333e;
+    --border-strong: #3d4452;
+
+    --accent: var(--brand-dark, #5b8cff);
+    --accent-text: var(--brand-dark-text, #0d1220);
+
+    --success: #4cc98a;
+    --success-soft: #173326;
+    --warning: #f0b429;
+    --warning-soft: #3a3016;
+    --danger: #ff7b6b;
+    --danger-soft: #3b1e1b;
+    --danger-text: #1f0b08;
+
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --grid: #262b34;
+
+    --shadow: none;
+    --shadow-pop: 0 6px 24px rgb(0 0 0 / 0.45);
+  }
+}

@@ -1,0 +1,8 @@
+/* The gallery's own styles (not a part of the bundle): the colour swatches. */
+.swatch { height: 2.5rem; margin-top: var(--space-2); border-radius: var(--radius-sm); border: 1px solid var(--border); }
+.swatch[data-token="accent"] { background: var(--accent); }
+.swatch[data-token="success"] { background: var(--success); }
+.swatch[data-token="warning"] { background: var(--warning); }
+.swatch[data-token="danger"] { background: var(--danger); }
+.swatch.series { background: linear-gradient(90deg, var(--series-1) 0 12.5%, var(--series-2) 0 25%, var(--series-3) 0 37.5%, var(--series-4) 0 50%,
+  var(--series-5) 0 62.5%, var(--series-6) 0 75%, var(--series-7) 0 87.5%, var(--series-8) 0); }

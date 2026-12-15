@@ -1,0 +1,67 @@
+/* The service design system: the base — the elements themselves and the utility classes. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: var(--leading);
+}
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+h1, h2, h3 { line-height: 1.25; overflow-wrap: anywhere; }
+h1 { font-size: var(--text-xl); margin: 0 0 var(--space-3); }
+h2 { font-size: var(--text-lg); margin: var(--space-5) 0 var(--space-2); }
+h3 { font-size: 1rem; margin: var(--space-4) 0 var(--space-2); }
+p { margin: var(--space-2) 0; }
+ul, ol { padding-left: 1.25rem; }
+hr { border: 0; border-top: 1px solid var(--border); margin: var(--space-5) 0; }
+img, svg { vertical-align: middle; }
+img { max-width: 100%; height: auto; }
+
+code, pre, kbd, samp { font-family: var(--font-mono); font-size: 0.875em; }
+:not(pre) > code { padding: 0.1em 0.35em; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+pre { margin: var(--space-3) 0; padding: var(--space-3); overflow-x: auto; background: var(--surface-sunken); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* form controls: every input looks the same; components only size and place them */
+input, select, textarea {
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+input[type="checkbox"], input[type="radio"] { min-height: 0; padding: 0; accent-color: var(--accent); }
+input[type="file"] { padding: 0.35rem; }
+textarea { min-height: 5rem; resize: vertical; }
+select:disabled, input:disabled, textarea:disabled { color: var(--muted); background: var(--surface-sunken); }
+::placeholder { color: var(--muted); opacity: 1; }
+[aria-invalid="true"] { border-color: var(--danger); }
+
+:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+input:focus, select:focus, textarea:focus { outline: var(--focus-ring); outline-offset: -1px; }
+
+table { border-collapse: collapse; }
+[hidden] { display: none !important; }
+
+/* utilities */
+.muted { color: var(--muted); }
+.hint { color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
+.lead { color: var(--muted); font-size: var(--text-lg); }
+.positive { color: var(--positive); }
+.negative { color: var(--negative); }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.text { white-space: pre-line; overflow-wrap: anywhere; }
+.inline { display: inline; margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: var(--space-4); top: var(--space-4); z-index: 50; padding: var(--space-2) var(--space-4); background: var(--surface); border-radius: var(--radius-sm); }
