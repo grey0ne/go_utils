@@ -35,7 +35,8 @@ Rules:
   layout; what is specific stays in the project (its `Actions`, `Extra`). Identifiers of its SQL come only
   from the descriptions, every value of a request is a parameter; its own texts in ru, en, kk (`i18n.go`; Russian by default), the project's through `Admin.T`.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
-  `apitoken`: hash-only storage, owner scoping, the prefix check)
+  `apitoken`: hash-only storage, owner scoping, the prefix check; `appauth`: one-time codes, the PKCE
+  verifier, the expiry)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
 - Every Go project uses `db.Service` for its database (connection, pool, metrics, migrations,
   one-off commands) and the `db` error helpers: never a project-local Open/Migrate wrapper,
