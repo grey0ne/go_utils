@@ -13,8 +13,9 @@ func TestMenu(t *testing.T) {
 	m := string(b.Localizer("ru").Menu("/x", "Язык"))
 	for _, want := range []string{
 		`<details class="lang-menu" data-lang-menu>`,
-		`<summary aria-label="Язык: Русский" title="Язык"><img class="lang-flag" src="/static/i18n/flags/ru.svg"`,
-		`<span class="lang-code">RU</span>`,
+		`<summary title="Язык: Русский"><img class="lang-flag" src="/static/i18n/flags/ru.svg"`,
+		// The accessible name holds the visible code (axe: label-content-name-mismatch).
+		`<span class="lang-hidden">Язык: </span><span class="lang-code">RU</span>`,
 		`<a href="/en/x" hreflang="en" lang="en"><img class="lang-flag" src="/static/i18n/flags/gb.svg" alt="" width="20" height="15"><span class="lang-name">English</span>`,
 		`<a href="/ru/x" hreflang="ru" lang="ru" aria-current="true">`,
 		`flags/es.svg`,
@@ -29,7 +30,7 @@ func TestMenu(t *testing.T) {
 	// In a page's template, with the label escaped.
 	tpl := template.Must(template.New("p").Funcs(b.Localizer("en").Funcs()).Parse(`{{langMenu "/x" "<Lang>"}}`))
 	var out strings.Builder
-	if err := tpl.Execute(&out, nil); err != nil || !strings.Contains(out.String(), `aria-label="&lt;Lang&gt;: English"`) {
+	if err := tpl.Execute(&out, nil); err != nil || !strings.Contains(out.String(), `<span class="lang-hidden">&lt;Lang&gt;: </span>`) {
 		t.Errorf("template: %v %s", err, out.String())
 	}
 	// One language: no menu. A language without a flag: a globe.

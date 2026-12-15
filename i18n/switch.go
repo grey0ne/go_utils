@@ -67,7 +67,7 @@ const (
 )
 
 var menuTemplate = template.Must(template.New("menu").Funcs(template.FuncMap{"flag": menuFlag}).Parse(`<details class="lang-menu{{if .Up}} up{{end}}" data-lang-menu>` +
-	`<summary aria-label="{{.Label}}: {{.Current.Name}}" title="{{.Label}}">{{flag .Current}}<span class="lang-code">{{.Short}}</span>{{.Chevron}}</summary>` +
+	`<summary title="{{.Label}}: {{.Current.Name}}">{{flag .Current}}<span class="lang-hidden">{{.Label}}: </span><span class="lang-code">{{.Short}}</span>{{.Chevron}}</summary>` +
 	`<ul class="lang-list" aria-label="{{.Label}}">{{range .Items}}<li><a href="{{.URL}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>` +
 	`{{flag .}}<span class="lang-name">{{.Name}}</span>{{$.Check}}</a></li>{{end}}</ul></details>`))
 
