@@ -21,6 +21,9 @@ func TestSources(t *testing.T) {
 		t.Errorf("GA only: %q %q", ga.FrameSrcDirective(), ga.ScriptSrc())
 	}
 	ym := Config{YandexMetrica: "1"}
+	if !strings.Contains(ym.ImgSrc(), "https://cm.g.doubleclick.net") {
+		t.Errorf("Metrica's cookie matching redirects to cm.g.doubleclick.net: %q", ym.ImgSrc())
+	}
 	if !strings.Contains(ym.ScriptSrc(), "https://yastatic.net") || ym.FrameSrcDirective() != "; frame-src blob: https://mc.yandex.ru https://mc.yandex.com" {
 		t.Errorf("Metrica: %q %q", ym.ScriptSrc(), ym.FrameSrcDirective())
 	}

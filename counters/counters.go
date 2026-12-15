@@ -43,7 +43,8 @@ func FromEnv() Config {
 func (c Config) Enabled() bool { return c.YandexMetrica != "" || c.GoogleAnalytics != "" }
 
 // The counters' hosts by CSP directive. Yandex Metrica: the tag (mc.yandex.ru, its parts on
-// yastatic.net), the hits (mc.yandex.ru / .com), its pixels (yandex.ru), the frames of the
+// yastatic.net), the hits (mc.yandex.ru / .com), its pixels (yandex.ru; its cookie matching with
+// Google, yandex.ru/an/mapuid/googledctssp/, redirects to cm.g.doubleclick.net), the frames of the
 // webvisor and the click map. Google Analytics 4 (Google's CSP guide, with Google signals): the
 // tag on googletagmanager.com, the hits on google-analytics.com, analytics.google.com (also without
 // a subdomain: "*." does not match it) and www.google.com.
@@ -51,7 +52,7 @@ var (
 	yandex = map[string]string{
 		"script":  "https://mc.yandex.ru https://yastatic.net",
 		"connect": "https://mc.yandex.ru https://mc.yandex.com",
-		"img":     "https://mc.yandex.ru https://mc.yandex.com https://yandex.ru",
+		"img":     "https://mc.yandex.ru https://mc.yandex.com https://yandex.ru https://cm.g.doubleclick.net",
 		"frame":   "blob: https://mc.yandex.ru https://mc.yandex.com",
 	}
 	google = map[string]string{
