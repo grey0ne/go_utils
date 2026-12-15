@@ -188,7 +188,7 @@ func TestRecordFormsAndActions(t *testing.T) {
 		t.Fatalf("create: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	_, body = f.do("GET", "/admin/items/1/?done=created", nil)
-	has(t, body, "Запись создана", `value="12.5"`, `&#34;a&#34;: 1`, "Борис", `data-combobox data-url="/admin/owners/options"`, "bob@example.com", "Почта владельца")
+	has(t, body, "Запись создана", `value="12.5"`, `&#34;a&#34;: 1`, "Борис", `data-combobox data-url="/admin/owners/options"`, `role="combobox" id="f-owner_id" aria-expanded="false" aria-controls="f-owner_id-options"`, `role="listbox" id="f-owner_id-options"`, "bob@example.com", "Почта владельца")
 
 	// The Expr and read-only fields are never written.
 	resp, _ = f.do("POST", "/admin/items/1/", url.Values{"title": {"стул"}, "owner_id": {"2"}, "owner_email": {"x"}, "created_at": {"2000-01-01"}, "kind": {"b"}})

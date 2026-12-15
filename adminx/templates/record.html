@@ -34,8 +34,8 @@
         {{else if eq .Kind "select"}}<select name="{{.Field.Name}}" id="{{$id}}">{{if or .Field.Null .Field.Default}}<option value="">—</option>{{end}}{{$v := .Value}}{{range .Field.Choices}}<option value="{{.Value}}"{{if eq .Value $v}} selected{{end}}>{{.Title}}</option>{{end}}</select>
         {{else if .Combobox}}<span class="combobox" data-combobox data-url="{{.OptionsURL}}" data-empty="{{m "nothing_found"}}">
           <input type="hidden" name="{{.Field.Name}}" value="{{.Value}}">
-          <input type="text" role="combobox" id="{{$id}}" value="{{if .Text}}{{.Text}}{{else}}{{.Value}}{{end}}" placeholder="{{m "name_or_id"}}" autocomplete="off">
-          <ul role="listbox" hidden></ul>
+          <input type="text" role="combobox" id="{{$id}}" aria-expanded="false" aria-controls="{{$id}}-options" aria-autocomplete="list" value="{{if .Text}}{{.Text}}{{else}}{{.Value}}{{end}}" placeholder="{{m "name_or_id"}}" autocomplete="off">
+          <ul role="listbox" id="{{$id}}-options" hidden></ul>
         </span>{{with .Link}} <a href="{{.}}">{{m "open"}}</a>{{end}}
         {{else if eq .Kind "number"}}<input type="text" inputmode="decimal" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}">
         {{else if eq .Kind "time"}}<input type="text" name="{{.Field.Name}}" id="{{$id}}" value="{{.Value}}" placeholder="{{m "time_placeholder"}}">

@@ -15,7 +15,9 @@
 // text chooses "" (no value); leaving the field with other text restores the chosen label. The
 // text field's own change events stay inside the component. data-delay: the pause before a
 // request in ms (default 200). While a request runs the root has the class "is-loading"; the
-// active option has aria-selected="true", its hint is a <small>.
+// active option has aria-selected="true", its hint is a <small>. Every combobox of the page, and of
+// the content htmx swaps in, gets its ARIA state (aria-expanded, aria-controls) at once, so the
+// markup is valid before the first focus too.
 (function () {
   "use strict";
   var seq = 0;
@@ -134,6 +136,23 @@
       c.text.value = c.root.dataset.label || "";
     }
   }
+
+  function setupAll(scope) {
+    if (!scope || !scope.querySelectorAll) return;
+    var roots = Array.prototype.slice.call(scope.querySelectorAll("[data-combobox]"));
+    if (scope.matches && scope.matches("[data-combobox]")) roots.push(scope);
+    roots.forEach(function (root) {
+      var c = parts(root);
+      if (c && c.text && c.list) setup(c);
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", function () { setupAll(document); });
+  } else {
+    setupAll(document);
+  }
+  document.addEventListener("htmx:load", function (e) { setupAll(e.target); });
 
   document.addEventListener("focusin", function (e) {
     var c = parts(e.target);
