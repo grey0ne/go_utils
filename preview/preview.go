@@ -30,6 +30,9 @@ type Page struct {
 	Type string
 	// Image: the picture of the card (none: a card without one).
 	Image Image
+	// LargeCard: the large card for a picture of an unknown size known to be wide (covers); a picture
+	// with its size gets it by itself.
+	LargeCard bool
 	// Locale: the page's language ("ru", "en" or a full "ru_RU"); AltLocales: its other languages.
 	Locale     string
 	AltLocales []string
@@ -112,7 +115,7 @@ func (p Page) Tags() template.HTML {
 			og("image:height", strconv.Itoa(i.Height))
 		}
 		og("image:alt", i.Alt)
-		if i.Large() {
+		if i.Large() || p.LargeCard {
 			card = "summary_large_image"
 		}
 	}

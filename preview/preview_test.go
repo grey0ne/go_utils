@@ -56,6 +56,12 @@ func TestLargeCard(t *testing.T) {
 			t.Errorf("%+v: large", i)
 		}
 	}
+	if !strings.Contains(string(Page{Image: Image{URL: "https://x.test/a.jpg"}, LargeCard: true}.Tags()), `content="summary_large_image"`) {
+		t.Error("LargeCard: not the large card")
+	}
+	if strings.Contains(string(Page{LargeCard: true}.Tags()), "summary_large_image") {
+		t.Error("LargeCard without a picture: the large card")
+	}
 	if strings.Contains(string(Page{Image: Image{URL: "http://x.test/a.jpg"}}.Tags()), "secure_url") {
 		t.Error("secure_url of an http picture")
 	}
