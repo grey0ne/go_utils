@@ -1,8 +1,12 @@
-# Best practices of the Grey projects' pages
+# Best practices of the Grey projects
 
-How the pages of the projects built on go_utils (server-rendered, htmx) behave, and what to avoid.
-These rules hold for the projects and for go_utils' own pages (`adminx`, the shell, the combobox).
+How the projects built on go_utils are made, and what to avoid: their pages (server-rendered, htmx;
+the rules hold for go_utils' own pages too — `adminx`, the shell, the combobox) and their tests.
 A rule is broken only when the task explicitly asks for it; then say so in the code next to it.
+
+- [Forms](#forms): no inline editing forms.
+- [Fakes of external services](#fakes-of-external-services): one fake per service, next to its
+  client, on `fakex`.
 
 ## Forms
 
@@ -41,3 +45,46 @@ anti-pattern.
 Not covered by this rule either: forms that are the page's purpose in another way (a sign-in, a
 search, a filter, a new record's form) and single controls that act at once (a toggle, a language
 switch, a delete button with a confirmation).
+
+## Fakes of external services
+
+A project that talks to an outside service (an OAuth provider, Google's or Yandex's APIs, Strava,
+GitHub, Telegram, OpenAI …) is tested against a **fake** of that service: an HTTP server answering
+as the real one does, with data and failures the test controls. Never the real service in a test,
+never a mock of the project's own client (the request it builds and the answer it parses are what
+breaks), and never a fake written ad hoc inside one test file.
+
+Where it lives:
+- One fake per service, in the test package next to the client it stands in for:
+  `internal/strava/stravatest`, `internal/sources/sourcestest`, `greyid/greyidtest` — the Go
+  convention of `net/http/httptest`. Every test of the project (the client's, the pages', the MCP
+  tools') uses that one fake; a second fake of the same service is a bug.
+- The service's code never imports it. A fake is never mounted in the application (no `/dev/fake`
+  routes, no `FAKE_INTEGRATIONS` switch in the production binary).
+- The dev site and its browser (e2e) tests reach the same fakes through a dev-only container: the
+  project's `cmd/fakes` serves them with `fakex.Mux(base, fakes…)`, a deploy.json component with
+  `"environments": ["dev"]`, and the dev env points the service's URLs at it
+  (`STRAVA_API_URL=http://<project>-fakes:8080/strava/api/v3`). A browser test reads what a fake
+  got at `GET /<name>/_fake/calls` and clears it with `POST /<name>/_fake/reset`.
+- A fake two projects need (Grey ID) moves to go_utils next to the shared client.
+
+How it is built — on `fakex`, never from scratch:
+- `fakex.New(name)` and the endpoints as ServeMux patterns with the method (`"GET /api/v3/athlete"`);
+  the fake's data are fields of its struct, changed by tests under `Do` (handlers run one at a time
+  under the server's lock, so a fake has no mutex of its own). `Start(t)` serves it for a test
+  (`URL`, `Client()`).
+- OAuth: `fakex.OAuth` mounted under the provider's prefix — authorize (redirects back at once with a
+  code; `Decline` refuses), token (code with PKCE checked, refresh), revoke; the API's handlers check
+  `OAuth.Valid(r)`. `StaticCode` for a test that builds the callback itself; `Revoked`, `ExpiresIn`
+  for the token's life.
+- Answers: `fakex.JSON`, `fakex.Error` with **the service's own error body** (Google's
+  `{"error": {"code", "message"}}`, Metrica's `{"errors": [...]}`): the client's error handling is
+  part of what is tested. `fakex.ReadJSON`, `fakex.Page` for the paging.
+- The journal instead of hand-kept request lists: `Calls()` (method, path, query, matched pattern,
+  headers, body, status), `Count(pattern)`; failures instead of ad hoc flags where the fake need not
+  understand them: `Fail(pattern, times, status, body)` (a 429, a 500, a refused scope). Flags stay
+  for behaviour with state (a read-only token that may still read, a revoked application).
+- Answer what the client really sends and nothing more: an unknown endpoint is a JSON 404 naming
+  the fake, so a client calling a wrong path fails the test instead of reading an empty answer.
+- What does not fit yet (a signature scheme, a streaming API) is added to `fakex` when a second
+  fake needs it, not copied between projects.
