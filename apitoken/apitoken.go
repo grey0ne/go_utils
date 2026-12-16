@@ -280,7 +280,8 @@ func WithScope(ctx context.Context, scope string) context.Context {
 
 // Require lets only requests with a valid bearer token through, their owner in the context
 // (OwnerFrom) with its scope (ScopeFrom). Without one: 401 with WWW-Authenticate of the realm (the project's name) and the
-// hint in the body (where to issue a token, e.g. "create one at https://money.grey.one/tokens").
+// hint in the JSON error (httpx.JSONError: {"error": "unauthorized", "message": …} — where to
+// issue a token, e.g. "create one at https://money.grey.one/tokens").
 // These requests carry no cookies: mount them outside the CSRF protection of the pages.
 func (s *Store) Require(realm, hint string, logError func(msg string, args ...any)) httpx.Middleware {
 	return func(next http.Handler) http.Handler {
@@ -298,7 +299,7 @@ func (s *Store) Require(realm, hint string, logError func(msg string, args ...an
 				if logError != nil {
 					logError("apitoken: lookup", "err", err)
 				}
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+				httpx.JSONError(w, http.StatusInternalServerError, "internal", "internal error")
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(WithScope(WithOwner(r.Context(), id.Owner), id.Scope)))
@@ -308,5 +309,5 @@ func (s *Store) Require(realm, hint string, logError func(msg string, args ...an
 
 func unauthorized(w http.ResponseWriter, realm, message string) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="`+strings.ReplaceAll(realm, `"`, "")+`"`)
-	http.Error(w, message, http.StatusUnauthorized)
+	httpx.JSONError(w, http.StatusUnauthorized, "unauthorized", message)
 }

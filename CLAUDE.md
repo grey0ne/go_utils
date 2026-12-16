@@ -10,7 +10,9 @@ Rules:
   A breaking change gets a note in the tag message and the projects are updated in the same go.
 - Dependencies: the standard library and pgx only. Think twice before adding one: every project
   inherits it. The one exception: `mcpx` uses the official MCP SDK (`modelcontextprotocol/go-sdk`),
-  imported by no other package, so a project without MCP never compiles it; and `sentryx` uses the
+  imported by no other package, so a project without MCP never compiles it; `apix` uses
+  `google/jsonschema-go` (the MCP SDK's own schema library, no dependencies of its own): the schemas of
+  the operations, their validation and the OpenAPI description; and `sentryx` uses the
   Sentry SDK (`getsentry/sentry-go`, no transitive dependencies of note): `app.Main` reports the
   log's errors through it, so every service gets Sentry by setting `SENTRY_DSN`.
   `metricsx` uses `VictoriaMetrics/metrics` (the text format, runtime/process metrics and
@@ -34,6 +36,10 @@ Rules:
 - `adminx` keeps the projects' administrations generic: a project describes its tables and gives its
   layout; what is specific stays in the project (its `Actions`, `Extra`). Identifiers of its SQL come only
   from the descriptions, every value of a request is a parameter; its own texts in ru, en, kk (`i18n.go`; Russian by default), the project's through `Admin.T`.
+- Operations (`apix`): every project's MCP tools and JSON API are `apix` operations — one description,
+  both surfaces, the OpenAPI from the same types (README "Operations"). Their conventions (errors
+  `{"error", "message", "fields"}`, statuses, `limit`/`cursor`/`next_cursor`, times) are decided there,
+  never per project; a new need is added to `apix`.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check; `appauth`: one-time codes, the PKCE
   verifier, the expiry)

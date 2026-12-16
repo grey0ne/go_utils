@@ -27,9 +27,10 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `preview` | The tags of a page's preview, the card of a shared link in messengers and social networks: `preview.Page{Title, Description, URL, SiteName, Type, Image{URL, Alt, Width, Height, Type}, LargeCard, Locale, AltLocales}.Tags()` for `<head>` — Open Graph (`og:*`, the image's size and `secure_url`, `og:locale` as `ru_RU`: `Locale(lang)`) and Twitter Card (`summary`, `summary_large_image` for a wide picture or `LargeCard`), escaped, empty values left out. URLs absolute. |
 | `pwa` | The site as an installable app: `pwa.New(Config)` — the manifest (`/manifest.webmanifest`, per language by `?lang=`), with `Worker` the service worker `/sw.js` (pages always from the network, offline a "no connection" page in the path's language; `Immutable` prefixes cache first, a new `Version` drops the cache; nothing else touched) and its script `/pwa.js`; `Register(mux)`, `Tags(lang)` for `<head>` (manifest, theme color, iOS's apple-* tags), `Paths` for `i18n.SkipPrefixes`. The project keeps its icons (192, 512, a maskable 512, an apple-touch 180). |
 | `i18n` | Localization of the htmx pages: catalogs `messages/<lang>.json` in the frontends' next-intl format (nested keys, ICU `{arg}`, `plural`, `select`), the language of a request (cookie, then `Accept-Language`, then the default), template functions `t` / `thtml` / `lang` / `langs` / `lpath` / `pathIn` / `alternates` / `switches` / `langMenu` (the language menu with the flags: `MenuAssets`), a language switch or the language in the path (`PrefixMiddleware`), `Check` for the tests. |
-| `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
+| `apitoken` | Personal access tokens: `Create` (prefix + 32 random bytes, shown once), `List`, `Revoke`, `RevokeAll`, `Owner` (by SHA-256, records the use), `Require` middleware (bearer → `OwnerFrom(ctx)`, a JSON 401 with a hint). The table is the project's (schema in the package doc). With `Options.ScopeColumn` (e.g. `organization_id`) the tokens also belong to a scope: use `Scoped(scope)` (`ErrScopeRequired` otherwise), `Identify` returns owner and scope, `Require` adds `ScopeFrom(ctx)`. |
 | `appauth` | The sign-in of a project's own native app (iOS): `New(pool, Options{Prefix, Scheme})` over apitoken's device tokens. `Connect(w, r, owner)` on the project's page `/app/connect?challenge=<S256>&device=<name>` (behind its own session: the user signs in as on any page, no consent screen) stores a one-time code and redirects to `<Scheme>://auth?code=…`; `TokenHandler(user)` exchanges `{code, verifier}` (once, PKCE S256, 5 min) for `{token, user}`; `Require` (bearer → `apitoken.OwnerFrom`, JSON 401), `LogoutHandler`, `Devices()` (List/Revoke for the user's page), `DeleteExpiredCodes` (a cleanup task). Tables `device_tokens`, `app_codes` of the project (schema in the package doc). |
-| `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too. The only package with a dependency beyond pgx (the MCP SDK). |
+| `apix` | A project's operations described once (`Op[In, Out]`: name, kind, description, optional API route, `Do`) in a `Set` (`Authorize`, `Errors`): MCP tools through `mcpx`, the JSON API (`Register` on a ServeMux: input from path, query and body validated against the input's schema, `{"error", "message", "fields"}` errors, `Raw` routes for bytes) and its OpenAPI 3.1 description (`OpenAPI`, served at `/api/openapi.json`), all from the same Go types (`google/jsonschema-go`); `ParseTime`, `ParseDuration`, `Limit`; tests: `apix/apitest`. See "Operations" below. |
+| `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner; `Set`: an `apix.Set`'s operations as the tools); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too; tests: `mcpx/mcptest`. The only package with a dependency beyond pgx (the MCP SDK). |
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`, `WriteJSON` / `JSONError` (`{"error", "message"}`: the answers of APIs to apps); `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below). |
 | `design_systems` | The looks of the pages (see `design_systems/README.md`): package `designsystem` — a `System` of stylesheets served as one versioned bundle at `/static/ds/<name>/<name>.css` with its files (a gallery, fonts), `Tags()` for `<head>`, the `Contract` (the tokens go_utils' shell, adminx and the combobox read: `--bg` `--surface` `--text` `--muted` `--border` `--accent` `--accent-text` `--danger` `--success`) and `Check` (every system's test); shared systems in its subdirectories — `service` (money, mail, metrics, todo, feedback: tokens light and dark, base, components, `gallery.html`, `CheckBrand` for a project's `--brand`). A project with a look of its own builds its `System` the same way. |
 
@@ -208,32 +209,72 @@ The style of `.htmx-error` is the project's (a fixed toast at the bottom, `[hidd
 With chi, register no wildcard route of one method (`r.Options("/*", …)` for CORS): every unknown
 path would then be a 405 instead of a 404.
 
-## MCP for agents (`apitoken`, `mcpx`)
+## Operations: MCP, JSON API and OpenAPI (`apix`, `mcpx`, `apitoken`)
 
-A user issues a personal token on a page of the project; an agent connects to `/mcp` with it and
-acts as that user. The project keeps: the table (its migration, the foreign key to its users), the
-tokens page (its layout and language) and the tools.
+A project describes each thing an agent or a client may do **once**, as an `apix.Op` with typed
+input and output; the same operation is an MCP tool (`mcpx`) and, when the project has an API, a
+route of its JSON API with an OpenAPI 3.1 description generated from the same Go types. Never a
+hand-written tool, handler or spec next to it.
 
 ```go
-tokens := apitoken.New(pool, apitoken.Options{Prefix: "money_"})   // table api_tokens, owner user_id
-
-// tokens page (behind the session): Create / List / Revoke with the signed-in user as the owner
-secret, tok, err := tokens.Create(ctx, userID, r.PostFormValue("name"))   // ErrNameRequired / ErrNameTooLong
-// show secret once, with mcpx.ClaudeCommand("money", publicURL+"/mcp", secret)
+// ops.go of the project: one constructor gathers the operations and their dependencies
+func Ops(st *store.Store) *apix.Set {
+	listAccounts := apix.Op[ListAccountsIn, ListAccountsOut]{
+		Name: "list_accounts", Kind: apix.Read, Description: "…",
+		Path: "/api/accounts", // only in a project with an API; GET for Read, POST otherwise (Method overrides)
+		Do: func(ctx context.Context, in ListAccountsIn) (ListAccountsOut, error) {
+			return list(ctx, st, apix.Owner(ctx), apix.Limit(in.Limit, 100, 500))
+		},
+	}
+	return &apix.Set{
+		Ops:       []apix.Operation{listAccounts /* … */},
+		Authorize: func(ctx context.Context) (context.Context, error) { … }, // the caller still may act
+		Errors:    func(err error) *apix.Error { … },                         // store.ErrNotFound → apix.NotFound(…)
+	}
+}
 
 // outside the CSRF protection and ErrorPages (no cookies; the SDK checks origins itself)
 root.Handle("/mcp", mcpx.Handler(mcpx.Options{
 	Name: "money", Version: version, Instructions: "…how the tools fit together…",
-	Tokens: tokens, Hint: "create one at " + publicURL + "/tokens", Log: log,
-	Tools: func(s *mcp.Server, owner string) {
-		t := &tools{store: st, userID: owner}          // every store call takes the owner
-		mcp.AddTool(s, &mcp.Tool{Name: "list_accounts", Description: "…", Annotations: mcpx.ReadOnly}, t.listAccounts)
-	},
+	Tokens: tokens, Hint: "create one at " + publicURL + "/tokens", Log: log, Set: set,
 }))
+// a project with an API: the routes, the JSON 404 of /api/ and /api/openapi.json
+set.Register(apiMux, apix.HTTP{Auth: apix.Tokens(tokens), Hint: …, Prefix: "/api/", Info: apix.Info{Title: "money", Version: version}, Log: log})
 ```
 
-Tests connect with the SDK's client (`mcp.StreamableClientTransport` with an `http.Client` adding
-`Authorization: Bearer …`), as `mcpx/mcpx_test.go` does, with two owners: neither sees the other's data.
+The conventions, the same in every project:
+- An operation's input and output are structs with json tags (snake_case); a field without
+  `omitempty`/`omitzero` is required; `jsonschema:"…"` describes it. The input is validated against
+  its schema before `Do` (unknown fields, types, required ones): `400 invalid_request`.
+- `Kind` is required: `Read`, `Add`, `Change`, `Destructive` (the tool's annotations, the default method).
+- The caller is in the context: `apix.Owner(ctx)` (the token's or the session's owner), `apix.Scope(ctx)`
+  (the token's scope: the organization); `Set.Authorize` runs before every call of either surface (the
+  role re-read; put what the operations need into the context); `apix.Request(ctx)` is the HTTP request
+  of an API call.
+- Errors: `apix.NotFound`, `Invalid` / `InvalidField` (422), `BadRequest` (400), `Forbidden`, `Conflict`,
+  `TooManyRequests`, `Unavailable`, `NewError`; the project's own mapped once in `Set.Errors`. The API
+  answers `{"error": code, "message", "fields"}` (`apix.WriteError`; the same shape as `httpx.JSONError`
+  and `apitoken.Require`), a tool returns the message. Any other error is internal: logged, `500 internal`
+  in the API (its text is not shown), its text to the agent.
+- Lists: `limit` (`apix.Limit(n, default, max)`) and an opaque `cursor` in, `next_cursor` out (empty on the
+  last page). Times: RFC3339 out; in, `apix.ParseTime` (RFC3339, a date, unix seconds, `-1h`) and
+  `apix.ParseDuration` (`30s`, `2d`, `1w`).
+- Non-JSON routes (a file's bytes): `apix.Raw` (authenticated, authorized and described like an Op; its
+  handler writes the answer and returns an error); never an MCP tool.
+- Bearer-only API routes go outside `http.CrossOriginProtection`; an API that accepts the session's
+  cookie (`apix.Either(apix.Tokens(tokens), sessionAuth)`) stays inside it.
+
+The tokens: a user issues a personal token on a page of the project; an agent or a script acts as that
+user with it. The project keeps the table (its migration, the foreign key to its users) and the page:
+
+```go
+tokens := apitoken.New(pool, apitoken.Options{Prefix: "money_"})   // table api_tokens, owner user_id
+secret, tok, err := tokens.Create(ctx, userID, r.PostFormValue("name"))   // ErrNameRequired / ErrNameTooLong
+// show secret once, with mcpx.ClaudeCommand("money", publicURL+"/mcp", secret)
+```
+
+Tests: `mcpx/mcptest` (`Connect`, `Refused`, `Tools`, `Call`, `CallError`) connects like an agent, with two
+owners: neither sees the other's data; `apix/apitest` (`Do`, `Fail`) calls the API.
 
 ## Secrets: one `SECRET_KEY` per service
 
