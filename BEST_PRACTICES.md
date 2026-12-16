@@ -88,3 +88,14 @@ How it is built — on `fakex`, never from scratch:
   the fake, so a client calling a wrong path fails the test instead of reading an empty answer.
 - What does not fit yet (a signature scheme, a streaming API) is added to `fakex` when a second
   fake needs it, not copied between projects.
+- A fake speaks the service's wire format with types of its own when the client's package must use
+  it in its internal tests (`package logship` testing against `logshiptest`): a fake that imported its
+  client would be an import cycle there, and it should not share the client's understanding anyway.
+
+Not fakes, and not under this rule:
+- The client's own tests of its decoding (`vm_test.go`): a fixed answer per test, recorded from the
+  real service — NaN, a scalar result, an error body. A fake encoded by the project's own code could
+  not catch a misreading of the real format; everything above the client uses the fake.
+- A test server standing for an arbitrary site the code is pointed at (the target of an uptime
+  check, a webhook's receiver): it has no API to imitate. Keep it a few lines in the test.
+- The project's own server under test (`httptest.NewServer(s.Handler())`).
