@@ -13,6 +13,10 @@
 // rides the same connection: with a bus registered (HandleBus, busx does it) the node says "bus"
 // on the control stream and the balancer opens a full-duplex bus stream.
 //
+// A node outside the server's network (a service on another machine) connects over TLS to the
+// public HTTPS listener of a domain of its own site: NODE_URL=https://ci.example.com/_grey/node
+// (the balancer's client of the project has remote_nodes: true). The protocol is the same.
+//
 // httpx.Serve uses it when NODE_URL is set.
 package nodex
 
@@ -20,6 +24,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +33,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,8 +62,12 @@ const (
 
 // Options of a node.
 type Options struct {
-	// URL of the balancer's node endpoint, e.g. http://proxy:7070/node.
+	// URL of the balancer's node endpoint: http://proxy:7070/node on the server's network, or
+	// https://<a domain of the project's site>/_grey/node from another machine (TLS, port 443 by
+	// default; the balancer's client of the project needs remote_nodes: true).
 	URL string
+	// TLSConfig for an https URL (default: the system's roots, the URL's host as the server name).
+	TLSConfig *tls.Config
 	// Token: the project's token (its bus client at the balancer).
 	Token string
 	// Instance: this process in the balancer's logs; default the hostname (the container id).
@@ -94,8 +104,8 @@ func FromEnv(log *slog.Logger) (Options, bool, error) {
 // an error only for invalid options.
 func Serve(ctx context.Context, h http.Handler, opts Options) error {
 	u, err := url.Parse(opts.URL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "ws") {
-		return fmt.Errorf("nodex: URL %q: http://host:port/node expected", opts.URL)
+	if err != nil || u.Host == "" || !slices.Contains([]string{"http", "ws", "https", "wss"}, u.Scheme) {
+		return fmt.Errorf("nodex: URL %q: http://host:port/node or https://domain/_grey/node expected", opts.URL)
 	}
 	opts.Drain = cmp.Or(opts.Drain, 25*time.Second)
 	if opts.Log == nil {
@@ -143,7 +153,7 @@ func (n *node) markReady() {
 
 // session: one connection, until it ends; connected tells whether it got as far as serving.
 func (n *node) session(ctx context.Context) (connected bool, err error) {
-	conn, err := (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext(ctx, "tcp", n.url.Host)
+	conn, err := n.dial(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -169,12 +179,47 @@ func (n *node) session(ctx context.Context) (connected bool, err error) {
 	return true, errors.New("connection closed")
 }
 
+// dial opens the connection: plain TCP, or TLS (HTTP/1.1: the upgrade is an HTTP/1.1 request)
+// for an https URL.
+func (n *node) dial(ctx context.Context) (net.Conn, error) {
+	d := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	if n.url.Scheme != "https" && n.url.Scheme != "wss" {
+		return d.DialContext(ctx, "tcp", n.url.Host)
+	}
+	cfg := &tls.Config{}
+	if n.opts.TLSConfig != nil {
+		cfg = n.opts.TLSConfig.Clone()
+	}
+	if cfg.ServerName == "" {
+		cfg.ServerName = n.url.Hostname()
+	}
+	cfg.NextProtos = []string{"http/1.1"}
+	host := n.url.Host
+	if n.url.Port() == "" {
+		host = net.JoinHostPort(n.url.Hostname(), "443")
+	}
+	return (&tls.Dialer{NetDialer: d, Config: cfg}).DialContext(ctx, "tcp", host)
+}
+
+// hostHeader: the URL's host; over TLS with TLSConfig.ServerName set, that name (and the URL's
+// port): the balancer routes the upgrade by the site's domain, as it chose the certificate.
+func (n *node) hostHeader() string {
+	tlsURL := n.url.Scheme == "https" || n.url.Scheme == "wss"
+	if !tlsURL || n.opts.TLSConfig == nil || n.opts.TLSConfig.ServerName == "" {
+		return n.url.Host
+	}
+	if port := n.url.Port(); port != "" {
+		return net.JoinHostPort(n.opts.TLSConfig.ServerName, port)
+	}
+	return n.opts.TLSConfig.ServerName
+}
+
 // upgrade sends GET /node and reads the 101; the reader keeps what follows it (the balancer's
 // HTTP/2 preface may come in the same packet).
 func (n *node) upgrade(conn net.Conn) (*bufio.Reader, error) {
 	conn.SetDeadline(time.Now().Add(10 * time.Second)) //nolint:errcheck
 	defer conn.SetDeadline(time.Time{})                //nolint:errcheck
-	req, _ := http.NewRequest(http.MethodGet, (&url.URL{Scheme: "http", Host: n.url.Host, Path: n.url.Path}).String(), nil)
+	req, _ := http.NewRequest(http.MethodGet, (&url.URL{Scheme: "http", Host: n.hostHeader(), Path: n.url.Path}).String(), nil)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", protocol)
 	req.Header.Set("Authorization", "Bearer "+n.opts.Token)

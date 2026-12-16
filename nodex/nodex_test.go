@@ -3,6 +3,8 @@ package nodex
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -22,7 +24,11 @@ const testToken = "node-token-0123456789abcdef0123456789"
 // fakeBalancer speaks the balancer's side of the protocol: it accepts nodes, opens the control
 // stream and sends requests over HTTP/2 (the standard library's client over the node's conn).
 type fakeBalancer struct {
-	ln      net.Listener
+	ln net.Listener
+	// scheme of url(): http, or https for a balancer with newTLSBalancer.
+	scheme  string
+	host    string
+	tlsConf *tls.Config
 	accepts atomic.Int64
 	nodes   chan *fakeNode
 	refuse  atomic.Bool
@@ -40,13 +46,34 @@ func newFakeBalancer(t *testing.T) *fakeBalancer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &fakeBalancer{ln: ln, nodes: make(chan *fakeNode, 10)}
+	b := &fakeBalancer{ln: ln, scheme: "http", nodes: make(chan *fakeNode, 10)}
 	t.Cleanup(func() { ln.Close() })
 	go b.accept(t)
 	return b
 }
 
-func (b *fakeBalancer) url() string { return "http://" + b.ln.Addr().String() + "/node" }
+// newTLSBalancer: a balancer on TLS, like the public HTTPS listener a remote node dials; its
+// certificate is httptest's (example.com, 127.0.0.1), trusted by tlsConf.
+func newTLSBalancer(t *testing.T) *fakeBalancer {
+	ts := httptest.NewUnstartedServer(nil)
+	ts.StartTLS()
+	certs, pool := ts.TLS.Certificates, x509.NewCertPool()
+	pool.AddCert(ts.Certificate())
+	ts.Close()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln = tls.NewListener(ln, &tls.Config{Certificates: certs, NextProtos: []string{"http/1.1"}})
+	b := &fakeBalancer{ln: ln, scheme: "https", host: "example.com", tlsConf: &tls.Config{RootCAs: pool}, nodes: make(chan *fakeNode, 10)}
+	t.Cleanup(func() { ln.Close() })
+	go b.accept(t)
+	return b
+}
+
+func port(a net.Addr) string { _, p, _ := net.SplitHostPort(a.String()); return p }
+
+func (b *fakeBalancer) url() string { return b.scheme + "://" + b.ln.Addr().String() + "/node" }
 
 func (b *fakeBalancer) accept(t *testing.T) {
 	for {
@@ -58,7 +85,7 @@ func (b *fakeBalancer) accept(t *testing.T) {
 		go func() {
 			br := bufio.NewReader(conn)
 			req, err := http.ReadRequest(br)
-			if err != nil || req.URL.Path != "/node" || req.Header.Get("Upgrade") != protocol {
+			if err != nil || req.URL.Path != "/node" || req.Header.Get("Upgrade") != protocol || (b.host != "" && req.Host != b.host+":"+port(b.ln.Addr())) {
 				conn.Close()
 				return
 			}
@@ -140,6 +167,47 @@ func serve(t *testing.T, b *fakeBalancer) (context.CancelFunc, chan error) {
 	}()
 	t.Cleanup(cancel)
 	return cancel, done
+}
+
+// TestRemote: a node outside the server's network dials the balancer's public listener over TLS
+// (the certificate checked against the URL's host, or TLSConfig.ServerName).
+func TestRemote(t *testing.T) {
+	b := newTLSBalancer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	tlsConf := b.tlsConf.Clone()
+	tlsConf.ServerName = b.host
+	go Serve(ctx, app(), Options{URL: b.url(), Token: testToken, Instance: "mac", TLSConfig: tlsConf, Log: quiet()}) //nolint:errcheck
+	n := b.next(t)
+	if n.instance != "mac" {
+		t.Fatalf("instance %q", n.instance)
+	}
+	resp, err := n.client.Get("http://node/who")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.HasPrefix(string(body), "HTTP/2.0") {
+		t.Fatalf("who: %s", body)
+	}
+	// An untrusted certificate: never connects.
+	bad := newTLSBalancer(t)
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	t.Cleanup(cancel2)
+	go Serve(ctx2, app(), Options{URL: bad.url(), Token: testToken, Log: quiet()}) //nolint:errcheck
+	time.Sleep(300 * time.Millisecond)
+	if bad.accepts.Load() == 0 {
+		t.Fatal("no TLS attempt")
+	}
+	select {
+	case <-bad.nodes:
+		t.Fatal("a node connected over an untrusted certificate")
+	default:
+	}
+	if err := Serve(context.Background(), app(), Options{URL: "ftp://x/node"}); err == nil {
+		t.Fatal("ftp accepted")
+	}
 }
 
 func TestRequests(t *testing.T) {
