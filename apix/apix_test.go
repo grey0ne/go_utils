@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
+
 	"github.com/grey0ne/go_utils/apix"
 	"github.com/grey0ne/go_utils/apix/apitest"
 )
@@ -330,5 +332,42 @@ func TestBind(t *testing.T) {
 	set2 := &apix.Set{Ops: []apix.Operation{op}}
 	if _, err := set2.Run(context.Background(), op, json.RawMessage(`{"id":"1"}`)); err == nil || apix.AsError(err) != nil {
 		t.Errorf("%v", err)
+	}
+}
+
+type Node struct {
+	Name     string  `json:"name"`
+	Children []*Node `json:"children,omitempty"`
+}
+
+type TreeIn struct {
+	Root Node `json:"root"`
+}
+
+func TestSchemaForAndCookie(t *testing.T) {
+	apix.SchemaFor[Node](&jsonschema.Schema{Type: "object", Description: "a node of the tree"})
+	op := apix.NewOp("tree", apix.Change, "A tree.", func(_ context.Context, in TreeIn) (TreeIn, error) { return in, nil }).At("", "/api/tree")
+	set := &apix.Set{Ops: []apix.Operation{op}}
+	mux := http.NewServeMux()
+	h := apix.HTTP{Auth: auth, Prefix: "/api/", Cookie: "sid", CookieOnly: true}
+	set.Register(mux, h)
+	var out TreeIn
+	apitest.Do(t, mux, "POST", "/api/tree", "ann", map[string]any{"root": map[string]any{"name": "a", "children": []any{map[string]any{"name": "b"}}}}, &out)
+	if len(out.Root.Children) != 1 || out.Root.Children[0].Name != "b" {
+		t.Errorf("%+v", out)
+	}
+	w := apitest.Request(t, mux, "POST", "/api/tree", "", map[string]any{})
+	if w.Code != 401 || w.Header().Get("WWW-Authenticate") != "" {
+		t.Errorf("cookie only: %d %v", w.Code, w.Header())
+	}
+	b, _ := json.Marshal(set.OpenAPI(h))
+	if !strings.Contains(string(b), `"session":{"in":"cookie","name":"sid","type":"apiKey"}`) || strings.Contains(string(b), `"bearer"`) ||
+		!strings.Contains(string(b), "a node of the tree") {
+		t.Errorf("%s", b)
+	}
+	mux = http.NewServeMux()
+	set.Register(mux, apix.HTTP{Auth: auth, Realm: "app"})
+	if w := apitest.Request(t, mux, "POST", "/api/tree", "", map[string]any{}); w.Header().Get("WWW-Authenticate") != `Bearer realm="app"` {
+		t.Errorf("realm: %v", w.Header())
 	}
 }

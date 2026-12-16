@@ -36,10 +36,9 @@ func (s *Set) OpenAPI(h HTTP) map[string]any {
 			}},
 		},
 	}
-	if h.Auth != nil {
-		doc["components"].(map[string]any)["securitySchemes"] = map[string]any{
-			"bearer": map[string]any{"type": "http", "scheme": "bearer"},
-		}
+	schemes := securitySchemes(h)
+	if len(schemes) > 0 {
+		doc["components"].(map[string]any)["securitySchemes"] = schemes
 	}
 	if h.Info.ServerURL != "" {
 		doc["servers"] = []any{map[string]any{"url": h.Info.ServerURL}}
@@ -55,13 +54,28 @@ func (s *Set) OpenAPI(h HTTP) map[string]any {
 			item = map[string]any{}
 			paths[key] = item
 		}
-		item[strings.ToLower(m.Method)] = operationDoc(m, h.Auth != nil)
+		item[strings.ToLower(m.Method)] = operationDoc(m, schemes)
 	}
 	doc["paths"] = paths
 	return doc
 }
 
-func operationDoc(m Meta, auth bool) map[string]any {
+// securitySchemes of the description: bearer (unless CookieOnly) and the session cookie.
+func securitySchemes(h HTTP) map[string]any {
+	schemes := map[string]any{}
+	if h.Auth == nil {
+		return schemes
+	}
+	if !h.CookieOnly {
+		schemes["bearer"] = map[string]any{"type": "http", "scheme": "bearer"}
+	}
+	if h.Cookie != "" {
+		schemes["session"] = map[string]any{"type": "apiKey", "in": "cookie", "name": h.Cookie}
+	}
+	return schemes
+}
+
+func operationDoc(m Meta, schemes map[string]any) map[string]any {
 	op := map[string]any{"operationId": m.Name, "summary": m.Title}
 	if m.Title == "" {
 		op["summary"] = strings.ReplaceAll(m.Name, "_", " ")
@@ -69,8 +83,13 @@ func operationDoc(m Meta, auth bool) map[string]any {
 	if m.Description != "" {
 		op["description"] = m.Description
 	}
-	if auth {
-		sec := []any{map[string]any{"bearer": []any{}}}
+	if len(schemes) > 0 {
+		var sec []any
+		for _, name := range []string{"bearer", "session"} {
+			if schemes[name] != nil {
+				sec = append(sec, map[string]any{name: []any{}})
+			}
+		}
 		if m.Public {
 			sec = append(sec, map[string]any{})
 		}

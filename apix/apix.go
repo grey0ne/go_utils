@@ -131,14 +131,33 @@ func schemaOf(t reflect.Type) *typeSchema {
 		return v.(*typeSchema)
 	}
 	ts := &typeSchema{}
-	ts.schema, ts.err = jsonschema.ForType(t, &jsonschema.ForOptions{
-		TypeSchemas: map[reflect.Type]*jsonschema.Schema{timeType: {Type: "string", Format: "date-time"}},
-	})
+	given := map[reflect.Type]*jsonschema.Schema{timeType: {Type: "string", Format: "date-time"}}
+	customMu.RLock()
+	for k, v := range custom {
+		given[k] = v
+	}
+	customMu.RUnlock()
+	ts.schema, ts.err = jsonschema.ForType(t, &jsonschema.ForOptions{TypeSchemas: given})
 	if ts.err == nil {
 		ts.resolved, ts.err = ts.schema.Resolve(&jsonschema.ResolveOptions{ValidateDefaults: true})
 	}
 	v, _ := schemas.LoadOrStore(t, ts)
 	return v.(*typeSchema)
+}
+
+var (
+	customMu sync.RWMutex
+	custom   = map[reflect.Type]*jsonschema.Schema{}
+)
+
+// SchemaFor gives the schema of a type wherever it appears in an input or an output: a type
+// jsonschema-go cannot infer (a recursive one, an interface) or one marshalled its own way.
+// Call it before the operations are used (in the constructor of the Set, or init).
+func SchemaFor[T any](s *jsonschema.Schema) {
+	customMu.Lock()
+	custom[reflect.TypeFor[T]()] = s
+	customMu.Unlock()
+	schemas.Clear()
 }
 
 func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }

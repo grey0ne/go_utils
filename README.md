@@ -259,6 +259,9 @@ The conventions, the same in every project:
 - Lists: `limit` (`apix.Limit(n, default, max)`) and an opaque `cursor` in, `next_cursor` out (empty on the
   last page). Times: RFC3339 out; in, `apix.ParseTime` (RFC3339, a date, unix seconds, `-1h`) and
   `apix.ParseDuration` (`30s`, `2d`, `1w`).
+- A type the schema cannot be inferred for (recursive, an interface, its own marshalling): `apix.SchemaFor[T](schema)`.
+- `apix.HTTP`: `Realm` of the 401's `WWW-Authenticate`; `Cookie` (the session cookie's name) and `CookieOnly`
+  describe a cookie API in the OpenAPI document (no bearer scheme and no challenge with `CookieOnly`).
 - Non-JSON routes (a file's bytes): `apix.Raw` (authenticated, authorized and described like an Op; its
   handler writes the answer and returns an error); never an MCP tool.
 - Bearer-only API routes go outside `http.CrossOriginProtection`; an API that accepts the session's

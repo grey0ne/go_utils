@@ -56,6 +56,13 @@ func Either(auths ...Authenticator) Authenticator {
 type HTTP struct {
 	// Auth finds the caller; nil: every call is anonymous (only Public operations answer).
 	Auth Authenticator
+	// Realm of the WWW-Authenticate challenge of a 401 (Bearer realm="…"; default: none).
+	Realm string
+	// Cookie: the name of the session cookie Auth also accepts, for the description (a cookie
+	// scheme besides bearer). CookieOnly: Auth reads only the cookie (no bearer scheme, no
+	// WWW-Authenticate challenge).
+	Cookie     string
+	CookieOnly bool
 	// Hint: where a client gets credentials, in a 401's message ("create a token at https://…/tokens").
 	Hint string
 	// Prefix of the API ("/api/"): any other path under it answers a JSON 404, and the OpenAPI
@@ -136,8 +143,15 @@ func (s *Set) Register(mux *http.ServeMux, h HTTP) {
 func (s *Set) route(op Operation, m Meta, h HTTP) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fail := func(err error) {
-			if AsError(err) == nil {
+			e := AsError(err)
+			if e == nil {
 				h.Log.Error("api: "+m.Name, "err", err)
+			} else if e.Status == http.StatusUnauthorized && !h.CookieOnly && w.Header().Get("WWW-Authenticate") == "" {
+				challenge := "Bearer"
+				if h.Realm != "" {
+					challenge += ` realm="` + strings.ReplaceAll(h.Realm, `"`, "") + `"`
+				}
+				w.Header().Set("WWW-Authenticate", challenge)
 			}
 			WriteError(w, err)
 		}

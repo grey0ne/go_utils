@@ -94,14 +94,12 @@ type errorBody struct {
 }
 
 // WriteError answers a refused API request: an *Error with its status, any other error as
-// 500 internal (log it first: its text is not shown).
+// 500 internal (log it first: its text is not shown). A 401 of Register's routes also carries
+// WWW-Authenticate (HTTP.Realm).
 func WriteError(w http.ResponseWriter, err error) {
 	e := AsError(err)
 	if e == nil {
 		e = NewError(http.StatusInternalServerError, CodeInternal, "internal error")
-	}
-	if e.Status == http.StatusUnauthorized && w.Header().Get("WWW-Authenticate") == "" {
-		w.Header().Set("WWW-Authenticate", `Bearer`)
 	}
 	writeJSON(w, e.Status, errorBody{Error: e.Code, Message: e.Message, Fields: e.Fields})
 }
