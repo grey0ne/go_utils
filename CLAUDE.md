@@ -61,4 +61,7 @@ Rules:
   raw request: every value is a series of its own.
 - `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):
   the same files must work on both sides.
+- Pages: BEST_PRACTICES.md holds how the projects' pages (and go_utils' own: adminx, the shell) behave —
+  read it before building or changing a page, add a rule there when one is decided (e.g. no inline
+  editing forms unless explicitly asked).
 - Release: commit, push, `git tag vX.Y.Z && git push --tags`; never move a tag.

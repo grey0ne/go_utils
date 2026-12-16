@@ -33,6 +33,8 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `httpx` | `SecurityHeaders`, `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`, `WriteJSON` / `JSONError` (`{"error", "message"}`: the answers of APIs to apps); `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below). |
 | `design_systems` | The looks of the pages (see `design_systems/README.md`): package `designsystem` — a `System` of stylesheets served as one versioned bundle at `/static/ds/<name>/<name>.css` with its files (a gallery, fonts), `Tags()` for `<head>`, the `Contract` (the tokens go_utils' shell, adminx and the combobox read: `--bg` `--surface` `--text` `--muted` `--border` `--accent` `--accent-text` `--danger` `--success`) and `Check` (every system's test); shared systems in its subdirectories — `service` (money, mail, metrics, todo, feedback: tokens light and dark, base, components, `gallery.html`, `CheckBrand` for a project's `--brand`). A project with a look of its own builds its `System` the same way. |
 
+How the pages of the projects behave (forms and the like): [BEST_PRACTICES.md](BEST_PRACTICES.md).
+
 ## Using it in a project
 
 ```go
