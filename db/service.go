@@ -189,9 +189,14 @@ func NotFound(err error) error {
 	return err
 }
 
-func IsForeignKeyViolation(err error) bool { return Code(err) == ForeignKeyViolation }
-func IsCheckViolation(err error) bool      { return Code(err) == CheckViolation }
-func IsInvalidText(err error) bool         { return Code(err) == InvalidText }
+// IsForeignKeyViolation: a reference refused — a missing referenced row, or a row still referred
+// to (NO ACTION 23503, RESTRICT 23001).
+func IsForeignKeyViolation(err error) bool {
+	c := Code(err)
+	return c == ForeignKeyViolation || c == RestrictViolation
+}
+func IsCheckViolation(err error) bool { return Code(err) == CheckViolation }
+func IsInvalidText(err error) bool    { return Code(err) == InvalidText }
 
 // IsDataError: the database refused the data itself (SQLSTATE class 22: invalid text, a value
 // out of range), so storing it again fails the same way.

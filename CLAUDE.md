@@ -39,7 +39,7 @@ Rules:
 - Operations (`apix`): every project's MCP tools and JSON API are `apix` operations — one description,
   both surfaces, the OpenAPI from the same types (README "Operations"). Their conventions (errors
   `{"error", "message", "fields"}`, statuses, `limit`/`cursor`/`next_cursor`, times) are decided there,
-  never per project; a new need is added to `apix`.
+  never per project; a new need is added to `apix`. The tokens page is `tokenpage` in every project.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check; `appauth`: one-time codes, the PKCE
   verifier, the expiry)

@@ -85,7 +85,8 @@ func TestErrors(t *testing.T) {
 	ctx := context.Background()
 	pool := dbtest.Pool(t, fstest.MapFS{"0001.sql": {Data: []byte(`
 		CREATE TABLE parents (id int PRIMARY KEY);
-		CREATE TABLE children (id int PRIMARY KEY, parent int REFERENCES parents, n int CHECK (n > 0))`)}})
+		CREATE TABLE children (id int PRIMARY KEY, parent int REFERENCES parents, n int CHECK (n > 0));
+		CREATE TABLE pinned (parent int REFERENCES parents ON DELETE RESTRICT)`)}})
 	_, err := pool.Exec(ctx, `INSERT INTO children VALUES (1, 42, 1)`)
 	if !db.IsForeignKeyViolation(err) {
 		t.Fatalf("foreign key: %v", err)
@@ -93,6 +94,11 @@ func TestErrors(t *testing.T) {
 	_, err = pool.Exec(ctx, `INSERT INTO parents VALUES (1); INSERT INTO children VALUES (1, 1, 0)`)
 	if !db.IsCheckViolation(err) {
 		t.Fatalf("check: %v", err)
+	}
+	// A delete refused by RESTRICT (23001 since PostgreSQL 18) is a foreign key violation too.
+	_, err = pool.Exec(ctx, `INSERT INTO parents VALUES (2); INSERT INTO pinned VALUES (2); DELETE FROM parents WHERE id = 2`)
+	if !db.IsForeignKeyViolation(err) {
+		t.Fatalf("restrict: %v", err)
 	}
 	_, err = pool.Exec(ctx, `SELECT 'x'::uuid`)
 	if !db.IsInvalidText(err) || !db.IsDataError(err) {

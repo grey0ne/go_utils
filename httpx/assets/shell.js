@@ -81,6 +81,16 @@
     if (e.target instanceof HTMLImageElement && e.target.classList.contains("shell-app-icon")) broken(e.target);
   }, true);
 
+  // A form's hx-confirm asks before it is sent also where htmx does not send it (no hx-boost, no
+  // hx-post): the confirmation of go_utils' shared forms (tokenpage's revoke) in every project.
+  document.addEventListener("submit", function (e) {
+    var form = e.target, msg = form.getAttribute && form.getAttribute("hx-confirm");
+    if (!msg || form.matches("[hx-post], [hx-get], [hx-put], [hx-patch], [hx-delete]")) return;
+    var boost = form.closest("[hx-boost]");
+    if (window.htmx && boost && boost.getAttribute("hx-boost") === "true") return; // htmx asks
+    if (!window.confirm(msg)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
   // A page saved in the history (htmx, the back-forward cache) comes back closed.
   function closeApps() { var d = document.getElementById("shell-apps"); if (d && d.open) d.close(); }
   document.addEventListener("htmx:beforeHistorySave", function () { closeAll(); closeApps(); });

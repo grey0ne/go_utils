@@ -182,7 +182,10 @@ func Code(err error) string {
 const (
 	UniqueViolation     = "23505"
 	ForeignKeyViolation = "23503"
-	CheckViolation      = "23514"
+	// RestrictViolation: a delete refused by ON DELETE RESTRICT (PostgreSQL 18 reports it with
+	// its own code; NO ACTION is still 23503). IsForeignKeyViolation covers both.
+	RestrictViolation = "23001"
+	CheckViolation    = "23514"
 	// InvalidText: e.g. a malformed uuid from a URL or a form.
 	InvalidText = "22P02"
 )

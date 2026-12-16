@@ -33,6 +33,7 @@ import (
 
 	"github.com/grey0ne/go_utils/apitoken"
 	"github.com/grey0ne/go_utils/apix"
+	"github.com/grey0ne/go_utils/tokenpage"
 )
 
 // Options of the endpoint.
@@ -185,6 +186,4 @@ var (
 
 // ClaudeCommand is the command that connects Claude Code to the endpoint, for the tokens page:
 // in the user scope, so the server is available in every directory, not only the current one.
-func ClaudeCommand(name, url, token string) string {
-	return "claude mcp add --scope user --transport http " + name + " " + url + ` --header "Authorization: Bearer ` + token + `"`
-}
+func ClaudeCommand(name, url, token string) string { return tokenpage.ClaudeCommand(name, url, token) }

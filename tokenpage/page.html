@@ -1,0 +1,33 @@
+<section class="page narrow tokenpage">
+  <h1>{{.T.title}}</h1>
+  {{with .Intro}}<p>{{.}}</p>{{end}}
+  <p>{{.T.acts_as_you}}</p>
+
+  {{with .New}}<section class="card token-new" role="status">
+    <h3>{{.Title}}</h3>
+    <p>{{$.T.copy_now}}</p>
+    <pre><code>{{.Secret}}</code></pre>
+    {{if .Command}}<p>{{$.T.claude_code}}</p>
+    <pre><code>{{.Command}}</code></pre>
+    <p>{{$.T.other_clients}} <code>{{$.MCPURL}}</code>, <code>Authorization: Bearer &lt;token&gt;</code>.</p>{{end}}
+    {{if $.APIURL}}<p>{{$.T.api_use}} <code>{{$.APIURL}}</code>, <code>Authorization: Bearer &lt;token&gt;</code>.</p>{{end}}
+  </section>{{end}}
+
+  <form method="post" action="{{.Action}}" class="form card">
+    {{with .Error}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+    <label class="field"><span>{{.T.name}}</span><input name="name" value="{{.Name}}" required maxlength="100" placeholder="{{.T.name_placeholder}}" autocomplete="off"></label>
+    <div class="form-actions"><button class="button primary">{{.T.create}}</button></div>
+  </form>
+
+  <h2>{{.T.tokens}}</h2>
+  {{if .Tokens}}<ul class="tokens">{{range .Tokens}}<li>
+    <strong>{{.Name}}</strong>
+    <span class="muted">{{$.T.created_on}} {{.Created}} · {{.Used}}</span>
+    <form method="post" action="{{$.Action}}/{{.ID}}/delete" hx-confirm="{{.Confirm}}">
+      <button class="link danger">{{$.T.revoke}}</button>
+    </form>
+  </li>{{end}}</ul>{{else}}<p class="muted">{{.T.none}}</p>{{end}}
+  {{if .MCPURL}}<p class="muted">{{.T.mcp_address}} <code>{{.MCPURL}}</code></p>{{end}}
+  {{if .SpecURL}}<p class="muted">{{.T.api_address}} <code>{{.APIURL}}</code> · <a href="{{.SpecURL}}">OpenAPI</a></p>{{end}}
+  {{.Extra}}
+</section>
