@@ -5,10 +5,12 @@
 // fails the test. The tests' own queries (a _test.go file calling pgx directly) may go unnamed.
 //
 // The database comes from TEST_DATABASE_URL, or from the DATABASE_* variables (sslmode
-// "disable" by default: the dev container's database). Without either the test is skipped.
+// "disable" by default). Without either the test is skipped. In the Grey projects it is the
+// project's test database <name>_test in the shared dev Postgres (deploy README: Tests), never
+// the dev data:
 //
-//	docker run -d --rm --name test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16-alpine
-//	TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable' go test ./...
+//	pc test                                        # in the dev container
+//	TEST_DATABASE_URL=$(pc testdb) go test ./...   # on the host
 package dbtest
 
 import (

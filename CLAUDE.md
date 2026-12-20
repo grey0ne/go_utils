@@ -77,7 +77,7 @@ Rules:
 - Administrators are granted by the service's `admin` command, `app.AdminCommand` over the project's
   `app.AdminStore` (`pc go admin …` in dev, `pc execprod admin …` in production): never an UPDATE by
   hand and never a command of the project's own for it.
-- Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
+- Tests: `go test ./...`; `TEST_DATABASE_URL` for `db`: a project's `<name>_test` in the shared dev Postgres (`$(cd ../<project> && pc testdb)`, see README.md and deploy README: Tests), never a container of its own.
 - Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
   raw request: every value is a series of its own.
 - `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):

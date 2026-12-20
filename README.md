@@ -430,11 +430,12 @@ Then commit and push here, tag (`git tag v0.1.1 && git push --tags`), and update
 `go get github.com/grey0ne/go_utils@v0.1.1` (dependabot proposes it too). Tags are immutable:
 never move or reuse one.
 
-Tests: `go test ./...`; the database tests need a throwaway Postgres:
+Tests: `go test ./...`; the database tests (`TEST_DATABASE_URL`, skipped without it) use the test
+database of the shared dev Postgres like every project (deploy README: Tests). go_utils has none of
+its own: borrow a project's (`dbtest` works in a schema of its own per test):
 
 ```bash
-docker run -d --rm --name test-pg -e POSTGRES_PASSWORD=test -p 55432:5432 postgres:16.15-alpine
-TEST_DATABASE_URL='postgres://postgres:test@localhost:55432/postgres?sslmode=disable' go test ./...
+TEST_DATABASE_URL=$(cd ../money && pc testdb) go test ./...
 ```
 
 ## Combobox: options from the server as the user types
