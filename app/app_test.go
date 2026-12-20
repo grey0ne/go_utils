@@ -56,3 +56,75 @@ func TestOutcome(t *testing.T) {
 		}
 	}
 }
+
+// fakeAdmins: users by id, the administrators among them.
+type fakeAdmins struct {
+	users  []Admin
+	admins map[string]bool
+}
+
+func (f *fakeAdmins) Admins(context.Context) ([]Admin, error) {
+	var out []Admin
+	for _, u := range f.users {
+		if f.admins[u.ID] {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAdmins) FindUsers(_ context.Context, who string) ([]Admin, error) {
+	var out []Admin
+	for _, u := range f.users {
+		if u.ID == who || u.Email == who || u.GreyIDSub == who {
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeAdmins) SetAdmin(_ context.Context, id string, admin bool) error {
+	f.admins[id] = admin
+	return nil
+}
+
+func TestAdmin(t *testing.T) {
+	ctx, log := context.Background(), slog.New(slog.DiscardHandler)
+	st := &fakeAdmins{admins: map[string]bool{}, users: []Admin{
+		{ID: "1", Email: "a@x", Name: "A", GreyIDSub: "sub-a"},
+		{ID: "2", Email: "same@x", GreyIDSub: "sub-b"},
+		{ID: "3", Email: "same@x", GreyIDSub: "sub-c"},
+	}}
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		err := runAdmin(ctx, log, st, args, &out)
+		return out.String(), err
+	}
+	if _, err := run("grant", "a@x"); err != nil || !st.admins["1"] {
+		t.Fatalf("grant by email: %v %v", err, st.admins)
+	}
+	if _, err := run("grant", "sub-c"); err != nil || !st.admins["3"] {
+		t.Fatalf("grant by sub: %v", err)
+	}
+	if out, err := run("list"); err != nil || out != "1\ta@x\tA\tsub-a\n3\tsame@x\t\tsub-c\n" {
+		t.Fatalf("list: %v %q", err, out)
+	}
+	if _, err := run("revoke", "1"); err != nil || st.admins["1"] {
+		t.Fatalf("revoke by id: %v", err)
+	}
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"grant", "nobody@x"}, "sign in once first"},
+		{[]string{"grant", "same@x"}, "2 users match"},
+		{[]string{"grant"}, "usage"},
+		{[]string{"grant", " "}, "usage"},
+		{[]string{"list", "x"}, "usage"},
+		{[]string{"promote", "a@x"}, "usage"},
+	} {
+		if _, err := run(c.args...); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%v: %v", c.args, err)
+		}
+	}
+}

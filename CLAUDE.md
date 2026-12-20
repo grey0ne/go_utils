@@ -74,6 +74,9 @@ Rules:
 - Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
 - Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
   raw request: every value is a series of its own.
+- Administrators are granted by the service's `admin` command, `app.AdminCommand` over the project's
+  `app.AdminStore` (`pc go admin …` in dev, `pc execprod admin …` in production): never an UPDATE by
+  hand and never a command of the project's own for it.
 - `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):
   the same files must work on both sides.
 - BEST_PRACTICES.md holds how the projects are made: their pages (and go_utils' own: adminx, the shell)
