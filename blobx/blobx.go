@@ -1,7 +1,7 @@
 // Package blobx keeps the files of a service: the objects of a bucket of S3 (DigitalOcean Spaces in
 // production, the deploy module's shared MinIO in dev) behind Store, with Memory for the tests.
 //
-//	cfg, err := blobx.ConfigFromEnv("S3_MEDIA_BUCKET", project+"-media")
+//	cfg, err := blobx.ConfigFromEnv("S3_MEDIA_BUCKET") // deploy.json "s3": {"buckets": ["media"]}
 //	store, err := blobx.Open(ctx, cfg)        // *blobx.S3
 //	err = store.Put(ctx, "files/x", r, size, blobx.PutOptions{ContentType: "image/jpeg"})
 //	obj, err := store.Get(ctx, "files/x")      // io.ReadSeekCloser + Info: http.ServeContent
@@ -98,33 +98,42 @@ func Attachment(name string) string {
 	return `attachment; filename="` + ascii + `"; filename*=UTF-8''` + url.PathEscape(name)
 }
 
+// DefaultEndpoint is the S3 of production (DigitalOcean Spaces, ams3) when S3_ENDPOINT_URL is not
+// set: the deploy module sets it only in dev (its shared MinIO).
+const DefaultEndpoint = "https://ams3.digitaloceanspaces.com"
+
+// PublicACL is the ACL of the objects of a public bucket (PublicConfigFromEnv).
+const PublicACL = "public-read"
+
 // Config of a bucket.
 type Config struct {
-	// Endpoint: S3_ENDPOINT_URL, e.g. https://ams3.digitaloceanspaces.com or http://dev-minio:9000.
+	// Endpoint: S3_ENDPOINT_URL, default DefaultEndpoint (dev: http://dev-minio:9000).
 	Endpoint  string
-	AccessKey string // S3_ACCESS_KEY_ID
+	AccessKey string // S3_ACCESS_KEY_ID (env.prod: a secret, written by `pc spaces`)
 	SecretKey string // S3_SECRET_KEY
 	Region    string // S3_REGION, default us-east-1 (Spaces and MinIO accept it)
-	Bucket    string // the project's variable: S3_MEDIA_BUCKET, S3_PRIVATE_BUCKET…
-	// ACL of the objects put (S3_ACL of PublicConfigFromEnv, e.g. public-read: Spaces makes objects
-	// private by default; MinIO ignores it, its bucket's policy decides). Empty: private.
+	// Bucket: the project's variable (S3_MEDIA_BUCKET, S3_PRIVATE_BUCKET…), set by the deploy
+	// module from deploy.json s3 ("buckets": ["media"] is S3_MEDIA_BUCKET=<project>-media).
+	Bucket string
+	// ACL of the objects put (PublicACL for PublicConfigFromEnv: Spaces makes objects private by
+	// default; MinIO ignores it, its bucket's policy decides). Empty: private.
 	ACL string
-	// CreateBucket: create a missing bucket at Open (S3_CREATE_BUCKET; dev MinIO, where `pc up`
-	// normally creates the buckets of env.dev).
+	// CreateBucket: create a missing bucket at Open (S3_CREATE_BUCKET; `pc up` normally creates
+	// the buckets of deploy.json in the dev MinIO).
 	CreateBucket bool
 }
 
-// ConfigFromEnv reads the S3_* variables of the deploy module for a private bucket, its name from
-// bucketVar (default defaultBucket). S3_ACL is never read here: a project with a public bucket next
-// to a private one keeps S3_ACL for the public one (PublicConfigFromEnv), and the private bucket
-// must not inherit it.
-func ConfigFromEnv(bucketVar, defaultBucket string) (Config, error) {
+// ConfigFromEnv reads the S3_* variables of the deploy module for a private bucket named by the
+// variable bucketVar: the bucket's name comes from deploy.json (the deploy module hands it to the
+// backends), the endpoint is DefaultEndpoint unless S3_ENDPOINT_URL is set (dev), the keys are the
+// secrets of env.prod. Its objects are private (no ACL).
+func ConfigFromEnv(bucketVar string) (Config, error) {
 	c := Config{
-		Endpoint:  env.String("S3_ENDPOINT_URL", ""),
+		Endpoint:  env.String("S3_ENDPOINT_URL", DefaultEndpoint),
 		AccessKey: env.String("S3_ACCESS_KEY_ID", ""),
 		SecretKey: env.String("S3_SECRET_KEY", ""),
 		Region:    env.String("S3_REGION", "us-east-1"),
-		Bucket:    env.String(bucketVar, defaultBucket),
+		Bucket:    env.String(bucketVar, ""),
 	}
 	var err error
 	if c.CreateBucket, err = env.Bool("S3_CREATE_BUCKET", false); err != nil {
@@ -134,14 +143,14 @@ func ConfigFromEnv(bucketVar, defaultBucket string) (Config, error) {
 }
 
 // PublicConfigFromEnv is ConfigFromEnv for a bucket whose objects browsers read at its public URL:
-// with S3_ACL (e.g. public-read) sent on every Put.
-func PublicConfigFromEnv(bucketVar, defaultBucket string) (Config, error) {
-	c, err := ConfigFromEnv(bucketVar, defaultBucket)
-	c.ACL = env.String("S3_ACL", "")
+// every Put sends PublicACL. The choice is the code's (which bucket is public), never an env file's.
+func PublicConfigFromEnv(bucketVar string) (Config, error) {
+	c, err := ConfigFromEnv(bucketVar)
+	c.ACL = PublicACL
 	return c, err
 }
 
-// Enabled: the endpoint, the bucket and the keys are set.
+// Enabled: the bucket and the keys are set (the endpoint has its default).
 func (c Config) Enabled() bool {
 	return c.Endpoint != "" && c.Bucket != "" && c.AccessKey != "" && c.SecretKey != ""
 }
@@ -149,7 +158,7 @@ func (c Config) Enabled() bool {
 // Validate explains what is missing or wrong.
 func (c Config) Validate() error {
 	if !c.Enabled() {
-		return errors.New("blobx: S3_ENDPOINT_URL, S3_ACCESS_KEY_ID, S3_SECRET_KEY and the bucket must be set")
+		return errors.New("blobx: the bucket (deploy.json s3), S3_ACCESS_KEY_ID and S3_SECRET_KEY (env.prod, pc spaces) must be set")
 	}
 	u, err := url.Parse(c.Endpoint)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || (u.Path != "" && u.Path != "/") {

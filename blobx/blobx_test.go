@@ -162,20 +162,31 @@ func TestAttachment(t *testing.T) {
 }
 
 func TestConfig(t *testing.T) {
-	t.Setenv("S3_ENDPOINT_URL", "http://dev-minio:9000")
+	// production: the bucket from the deploy module, the keys from env.prod, the default endpoint
+	t.Setenv("S3_ENDPOINT_URL", "")
 	t.Setenv("S3_ACCESS_KEY_ID", "k")
 	t.Setenv("S3_SECRET_KEY", "s")
-	t.Setenv("S3_CREATE_BUCKET", "true")
-	t.Setenv("S3_ACL", "public-read")
-	c, err := blobx.ConfigFromEnv("S3_FILES_BUCKET", "proj-files")
-	if err != nil || !c.Enabled() || c.Bucket != "proj-files" || c.Region != "us-east-1" || !c.CreateBucket || c.Validate() != nil {
+	t.Setenv("S3_FILES_BUCKET", "proj-files")
+	t.Setenv("S3_MEDIA_BUCKET", "proj-media")
+	t.Setenv("S3_ACL", "private")
+	c, err := blobx.ConfigFromEnv("S3_FILES_BUCKET")
+	if err != nil || !c.Enabled() || c.Endpoint != blobx.DefaultEndpoint || c.Bucket != "proj-files" || c.Region != "us-east-1" ||
+		c.CreateBucket || c.ACL != "" || c.Validate() != nil {
 		t.Fatalf("%+v %v", c, err)
 	}
-	if c.ACL != "" {
-		t.Fatal("a private bucket took S3_ACL")
-	}
-	if p, _ := blobx.PublicConfigFromEnv("S3_MEDIA_BUCKET", "proj-media"); p.ACL != "public-read" || p.Bucket != "proj-media" {
+	// the code says which bucket is public, never an env file
+	if p, _ := blobx.PublicConfigFromEnv("S3_MEDIA_BUCKET"); p.ACL != blobx.PublicACL || p.Bucket != "proj-media" {
 		t.Fatalf("public: %+v", p)
+	}
+	// dev: the deploy module's MinIO
+	t.Setenv("S3_ENDPOINT_URL", "http://dev-minio:9000")
+	t.Setenv("S3_CREATE_BUCKET", "true")
+	if c, _ := blobx.ConfigFromEnv("S3_FILES_BUCKET"); c.Endpoint != "http://dev-minio:9000" || !c.CreateBucket || c.Validate() != nil {
+		t.Fatalf("dev: %+v", c)
+	}
+	// no bucket (deploy.json names none) or no keys: disabled
+	if c, _ := blobx.ConfigFromEnv("S3_OTHER_BUCKET"); c.Enabled() || c.Validate() == nil {
+		t.Fatalf("without a bucket: %+v", c)
 	}
 	c.Endpoint = "dev-minio:9000"
 	if c.Validate() == nil {

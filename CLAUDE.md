@@ -22,7 +22,10 @@ Rules:
   streams, presigned URLs, the quirks of Spaces and MinIO), imported by no other package; `imagex`
   uses `golang.org/x/image` (the Go team's: WebP decoding, the scalers), imported by no other
   package — the projects' files and images go through them, never a project-local S3 client or
-  image code (a format of its own, like AVIF, encodes from `imagex.Fit`).
+  image code (a format of its own, like AVIF, encodes from `imagex.Fit`). A project's buckets are
+  configuration (deploy.json `s3`, handed to the backends by the deploy module), the endpoint
+  `blobx.DefaultEndpoint`, a public bucket the code's choice (`PublicConfigFromEnv`): env.prod holds
+  only the keys.
   `busx` uses `coder/websocket` (no dependencies of its own), imported by no other package: the
   client of the balancer's message bus (deploy's proxy, `bus.go`), over its own WebSocket or, in a
   node (NODE_URL), over the node connection (`nodex.HandleBus`). `nodex` (a service as a node
@@ -71,12 +74,12 @@ Rules:
   instance does for itself; never a hand-written ticker loop in a project. A task's function is
   idempotent (a lease may expire under a stalled instance) and does not log its own failure (the
   scheduler does).
-- Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
-- Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
-  raw request: every value is a series of its own.
 - Administrators are granted by the service's `admin` command, `app.AdminCommand` over the project's
   `app.AdminStore` (`pc go admin …` in dev, `pc execprod admin …` in production): never an UPDATE by
   hand and never a command of the project's own for it.
+- Tests: `go test ./...`; `TEST_DATABASE_URL` for `db` (see README.md).
+- Metrics' label values come from fixed sets (route patterns, methods, statuses), never from the
+  raw request: every value is a series of its own.
 - `i18n` catalogs keep the next-intl format of the frontends (`messages/<lang>.json`, ICU syntax):
   the same files must work on both sides.
 - BEST_PRACTICES.md holds how the projects are made: their pages (and go_utils' own: adminx, the shell)
