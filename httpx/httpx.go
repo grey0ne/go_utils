@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -26,16 +28,21 @@ func Chain(h http.Handler, mws ...Middleware) http.Handler {
 	return h
 }
 
-// StrictCSP allows only same-origin scripts, styles and connections: no inline JS or CSS.
-const StrictCSP = "default-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
+// StrictCSP is the base CSP with images from anywhere over HTTPS.
+//
+// Deprecated: build the policy with CSP (CSP{Img: []string{"https:"}}.String()).
+var StrictCSP = CSP{Img: []string{"https:"}}.String()
 
-// SecurityHeaders sets the CSP (when csp is not empty) and the usual hardening headers.
+// SecurityHeaders sets the security headers of every answer and the page's CSP. With SENTRY_DSN set
+// the CSP reports its violations to the Sentry project of the service (its security endpoint, with
+// SENTRY_ENVIRONMENT and PROJECT_VERSION): report-uri and report-to, a Reporting-Endpoints header
+// named "csp". A blocked script, style or image of any page is then an event in Sentry.
 func SecurityHeaders(csp string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
 			if csp != "" {
-				h.Set("Content-Security-Policy", csp)
+				SetCSP(h, csp)
 			}
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "same-origin")
@@ -44,6 +51,53 @@ func SecurityHeaders(csp string) Middleware {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// SetCSP sets a page's Content-Security-Policy with the reporting of SecurityHeaders (for a project
+// that sets the CSP of its pages itself). A policy of the users' own bytes (a sandboxed file) may
+// stay a plain Header().Set: its violations are no bug of the site.
+func SetCSP(h http.Header, csp string) {
+	report := cspReport()
+	if report == "" {
+		h.Set("Content-Security-Policy", csp)
+		return
+	}
+	h.Set("Content-Security-Policy", strings.TrimRight(strings.TrimSpace(csp), ";")+"; report-uri "+report+"; report-to csp")
+	h.Set("Reporting-Endpoints", `csp="`+report+`"`)
+}
+
+// cspReport: the report URL of the process's environment (read once; the tests reset it).
+var cspReport = sync.OnceValue(func() string {
+	return CSPReportURL(os.Getenv("SENTRY_DSN"), os.Getenv("SENTRY_ENVIRONMENT"), os.Getenv("PROJECT_VERSION"))
+})
+
+// CSPReportURL is the security endpoint of a Sentry DSN (https://<key>@<host>/<project>): where
+// browsers send the CSP reports. "" for no DSN or an invalid one. environment defaults to
+// production (as sentryx's).
+func CSPReportURL(dsn, environment, release string) string {
+	u, err := url.Parse(strings.TrimSpace(dsn))
+	if err != nil || u.User == nil || u.User.Username() == "" || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return ""
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	i := strings.LastIndexByte(path, '/')
+	if i < 0 || path[i+1:] == "" {
+		return ""
+	}
+	project := path[i+1:]
+	for _, c := range project {
+		if c < '0' || c > '9' {
+			return ""
+		}
+	}
+	if environment == "" {
+		environment = "production"
+	}
+	q := url.Values{"sentry_key": {u.User.Username()}, "sentry_environment": {environment}}
+	if release != "" {
+		q.Set("sentry_release", release)
+	}
+	return u.Scheme + "://" + u.Host + path[:i] + "/api/" + project + "/security/?" + q.Encode()
 }
 
 // StatusWriter records the status code of a response.

@@ -53,6 +53,9 @@ type Options struct {
 	// Hint: where a user issues a token, in the 401 answer ("create one at https://…/tokens").
 	Hint string
 	Log  *slog.Logger
+	// MaxRequestBody: the largest request in bytes (default the SDK's 4 MiB): more for tools that
+	// take files (base64 in the arguments); the balancer's max_body_size must allow it too.
+	MaxRequestBody int64
 }
 
 // Handler is the endpoint: bearer token, then a stateless server per request (JSON responses,
@@ -92,7 +95,7 @@ func Handler(o Options) http.Handler {
 			o.Tools(s, owner)
 		}
 		return s
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: o.MaxRequestBody})
 	return o.Tokens.Require(o.Name, o.Hint, log.Error)(withoutDeadlines(h))
 }
 

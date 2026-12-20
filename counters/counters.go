@@ -6,8 +6,7 @@
 //
 //	c := counters.FromEnv()                        // YANDEX_METRICA_ID, GOOGLE_ANALYTICS_ID (production only)
 //	mux.Handle("GET /static/counters.js", counters.JS)
-//	csp := "script-src 'self'" + c.ScriptSrc() + "; connect-src 'self'" + c.ConnectSrc() +
-//		"; img-src 'self' data:" + c.ImgSrc() + c.FrameSrcDirective() + "; …"
+//	csp := httpx.CSP{…}.With(c.CSP()).String()
 //	{{.Counters.Tag "/static/counters.js"}}       // in <head>; nothing without counters
 package counters
 
@@ -22,6 +21,7 @@ import (
 	"time"
 
 	"github.com/grey0ne/go_utils/env"
+	"github.com/grey0ne/go_utils/httpx"
 )
 
 //go:embed counters.js
@@ -79,6 +79,12 @@ func (c Config) ScriptSrc() string  { return c.sources("script") }
 func (c Config) ConnectSrc() string { return c.sources("connect") }
 func (c Config) ImgSrc() string     { return c.sources("img") }
 func (c Config) FrameSrc() string   { return c.sources("frame") }
+
+// CSP is what the counters need in a page's policy (httpx.CSP.With): nothing without counters.
+func (c Config) CSP() httpx.CSP {
+	f := func(s string) []string { return strings.Fields(s) }
+	return httpx.CSP{Script: f(c.ScriptSrc()), Connect: f(c.ConnectSrc()), Img: f(c.ImgSrc()), Frame: f(c.FrameSrc())}
+}
 
 // FrameSrcDirective is the whole frame-src directive ("; frame-src …") when the counters need
 // frames, "" otherwise (a page without frame-src falls back to its default-src).

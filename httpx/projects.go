@@ -2,12 +2,14 @@ package httpx
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 )
 
 // Project is one of the projects in the shell's "all projects" dialog (shell.css): its name, its
-// address and its icon (the project's /static/favicon.svg); Current marks the page's own project.
+// address and its icon — a same-origin path of ProjectIcons (the icons are embedded here: a page's
+// CSP loads images of its own origin only); Current marks the page's own project.
 type Project struct {
 	Name, URL, Icon string
 	Current         bool
@@ -33,7 +35,48 @@ func ParseProjects(setting, self string) ([]Project, error) {
 		if !ok || name == "" || err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Host == "" {
 			return nil, fmt.Errorf("projects: %q: want Name|https://host", item)
 		}
-		out = append(out, Project{Name: name, URL: raw, Icon: raw + "/static/favicon.svg", Current: u.Host == selfHost})
+		out = append(out, Project{Name: name, URL: raw, Icon: ProjectIcon(u.Host), Current: u.Host == selfHost})
 	}
 	return out, nil
 }
+
+// ProjectIconsPrefix: where ShellRoutes serves the icons of the projects.
+const ProjectIconsPrefix = "/static/grey-projects/"
+
+// ProjectIcon is the path of a project's icon by its host (a dev host "dev.<host>" has the icon of
+// <host>; a project with no icon here gets default.svg). A new project adds its favicon as
+// assets/projects/<host>.svg.
+func ProjectIcon(host string) string {
+	host = strings.TrimPrefix(strings.ToLower(host), "dev.")
+	if h, _, ok := strings.Cut(host, ":"); ok {
+		host = h
+	}
+	if _, ok := projectIcons[host+".svg"]; ok {
+		return ProjectIconsPrefix + host + ".svg"
+	}
+	return ProjectIconsPrefix + "default.svg"
+}
+
+var projectIcons = func() map[string]http.Handler {
+	entries, err := assets.ReadDir("assets/projects")
+	if err != nil {
+		panic(err)
+	}
+	out := map[string]http.Handler{}
+	for _, e := range entries {
+		out[e.Name()] = asset("projects/"+e.Name(), "image/svg+xml")
+	}
+	return out
+}()
+
+// ProjectIcons serves the icons of ProjectIcon under ProjectIconsPrefix (mounted by ShellRoutes).
+var ProjectIcons http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h, ok := projectIcons[strings.TrimPrefix(r.URL.Path, ProjectIconsPrefix)]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	// opened by itself, an SVG is a document: nothing in it may run
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	h.ServeHTTP(w, r)
+})

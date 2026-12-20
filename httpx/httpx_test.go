@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"sync"
 	"testing"
 )
 
@@ -66,5 +68,46 @@ func TestValidUTF8(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s: %d", target, rec.Code)
 		}
+	}
+}
+
+func TestCSPReporting(t *testing.T) {
+	for dsn, want := range map[string]string{
+		"https://abc123@o42.ingest.sentry.io/4507": "https://o42.ingest.sentry.io/api/4507/security/?sentry_environment=production&sentry_key=abc123&sentry_release=1.2",
+		"https://k@sentry.example.com/sub/7/":      "https://sentry.example.com/sub/api/7/security/?sentry_environment=production&sentry_key=k&sentry_release=1.2",
+		"":                                         "",
+		"https://o42.ingest.sentry.io/1":           "",
+		"https://k@host/notanumber":                "",
+		"ftp://k@host/1":                           "",
+	} {
+		if got := CSPReportURL(dsn, "", "1.2"); got != want {
+			t.Errorf("%q: %s", dsn, got)
+		}
+	}
+	t.Setenv("SENTRY_DSN", "https://abc@o1.ingest.sentry.io/9")
+	t.Setenv("SENTRY_ENVIRONMENT", "staging")
+	t.Setenv("PROJECT_VERSION", "")
+	resetReport := func() {
+		cspReport = sync.OnceValue(func() string {
+			return CSPReportURL(os.Getenv("SENTRY_DSN"), os.Getenv("SENTRY_ENVIRONMENT"), os.Getenv("PROJECT_VERSION"))
+		})
+	}
+	resetReport()
+	defer resetReport()
+	rec := httptest.NewRecorder()
+	SecurityHeaders("default-src 'self';")(http.NotFoundHandler()).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	report := "https://o1.ingest.sentry.io/api/9/security/?sentry_environment=staging&sentry_key=abc"
+	if got := rec.Header().Get("Content-Security-Policy"); got != "default-src 'self'; report-uri "+report+"; report-to csp" {
+		t.Fatal(got)
+	}
+	if got := rec.Header().Get("Reporting-Endpoints"); got != `csp="`+report+`"` {
+		t.Fatal(got)
+	}
+	t.Setenv("SENTRY_DSN", "")
+	resetReport()
+	rec = httptest.NewRecorder()
+	SecurityHeaders("default-src 'self'")(http.NotFoundHandler()).ServeHTTP(rec, httptest.NewRequest("GET", "/", nil))
+	if rec.Header().Get("Content-Security-Policy") != "default-src 'self'" || rec.Header().Get("Reporting-Endpoints") != "" {
+		t.Fatal(rec.Header())
 	}
 }

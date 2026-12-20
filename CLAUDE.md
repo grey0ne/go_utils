@@ -18,6 +18,11 @@ Rules:
   `metricsx` uses `VictoriaMetrics/metrics` (the text format, runtime/process metrics and
   histograms VictoriaMetrics reads natively; deps `valyala/histogram`, `valyala/fastrand`): `app.Main`
   serves the metrics of every service on `METRICS_ADDR`.
+  `blobx` uses `minio/minio-go` (the S3 client every project with files had already: multipart
+  streams, presigned URLs, the quirks of Spaces and MinIO), imported by no other package; `imagex`
+  uses `golang.org/x/image` (the Go team's: WebP decoding, the scalers), imported by no other
+  package — the projects' files and images go through them, never a project-local S3 client or
+  image code (a format of its own, like AVIF, encodes from `imagex.Fit`).
   `busx` uses `coder/websocket` (no dependencies of its own), imported by no other package: the
   client of the balancer's message bus (deploy's proxy, `bus.go`), over its own WebSocket or, in a
   node (NODE_URL), over the node connection (`nodex.HandleBus`). `nodex` (a service as a node
@@ -40,6 +45,10 @@ Rules:
   both surfaces, the OpenAPI from the same types (README "Operations"). Their conventions (errors
   `{"error", "message", "fields"}`, statuses, `limit`/`cursor`/`next_cursor`, times) are decided there,
   never per project; a new need is added to `apix`. The tokens page is `tokenpage` in every project.
+- Every project's CSP is an `httpx.CSP` (the base and the project's additions, the counters' by
+  `counters.Config.CSP()`), sent by `httpx.SecurityHeaders` or `httpx.SetCSP`: never a policy
+  string written in a project (except the sandbox of the users' own bytes, served as files), so
+  the base and the reporting of the violations to Sentry are the same everywhere.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check; `appauth`: one-time codes, the PKCE
   verifier, the expiry)
