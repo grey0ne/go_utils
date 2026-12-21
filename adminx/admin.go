@@ -14,6 +14,7 @@ package adminx
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -527,11 +528,11 @@ func (a *req) handleIndexAction(w http.ResponseWriter, r *http.Request) {
 			act, found = x, true
 		}
 	}
-	if !found {
+	if !found || act.Reveal != nil { // Reveal: only actions of a record
 		http.NotFound(w, r)
 		return
 	}
-	msg, err := a.run(r, act, "")
+	msg, err := a.run(r, act, "", nil)
 	if err != nil {
 		a.serverError(w, r, err)
 		return
@@ -545,7 +546,9 @@ func (a *req) handleIndexAction(w http.ResponseWriter, r *http.Request) {
 
 // run checks the inputs of an action and runs it: the refusal to show ("" when it ran), or an
 // error of the server.
-func (a *req) run(r *http.Request, act Action, key string) (string, error) {
+// run: the action's inputs checked, then Run (or Reveal, its secret into *secret); the text of a
+// refusal, else "".
+func (a *req) run(r *http.Request, act Action, key string, secret *string) (string, error) {
 	if err := r.ParseForm(); err != nil {
 		return a.m("bad_form"), nil
 	}
@@ -565,7 +568,12 @@ func (a *req) run(r *http.Request, act Action, key string) (string, error) {
 		}
 		return strings.Join(parts, "; "), nil
 	}
-	err := act.Run(r.Context(), key, Input(in))
+	var err error
+	if act.Reveal != nil {
+		*secret, err = act.Reveal(r.Context(), key, Input(in))
+	} else {
+		err = act.Run(r.Context(), key, Input(in))
+	}
 	var ae *Error
 	if errors.As(err, &ae) {
 		return a.errorText(ae), nil
@@ -814,7 +822,9 @@ type recordPage struct {
 	Related []relatedView
 	Error   string
 	Done    string
-	Extra   template.HTML
+	// Secret: what a Reveal action returned, shown once.
+	Secret string
+	Extra  template.HTML
 }
 
 // relatedView is a Related table on a record's page.
@@ -1211,10 +1221,25 @@ func (a *req) handleAction(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
-	msg, err := a.run(r, act, key)
+	var secret string
+	msg, err := a.run(r, act, key, &secret)
 	switch {
 	case err != nil:
 		a.serverError(w, r, err)
+	case msg == "" && act.Reveal != nil:
+		row, gerr := a.get(r.Context(), t, key)
+		if gerr != nil {
+			a.serverError(w, r, gerr)
+			return
+		}
+		data, derr := a.recordData(r, t, row)
+		if derr != nil {
+			a.serverError(w, r, derr)
+			return
+		}
+		data.Done, data.Secret = cmp.Or(act.Done, a.m("done.done")), secret
+		w.Header().Set("Cache-Control", "no-store")
+		a.render(w, r, http.StatusOK, "record", t.Title+" #"+key, data)
 	case msg == "":
 		http.Redirect(w, r, a.back(r, a.base()+"/"+t.Name+"/"+key+"/", "a."+act.Name), http.StatusSeeOther)
 	default:

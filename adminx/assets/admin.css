@@ -8,6 +8,9 @@
 .adminx h1 { margin: .25rem 0 .75rem; }
 .adminx-crumbs, .adminx-muted { color: var(--_muted); font-size: .9em; }
 .adminx-done { padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--_ok) 14%, transparent); }
+.adminx-secret { margin: 8px 0; }
+.adminx-secret code { display: block; padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; user-select: all; background: color-mix(in srgb, currentColor 8%, transparent); }
+.adminx-secret p { margin: 4px 0 0; }
 .adminx-error { color: var(--_danger); font-weight: 600; }
 .adminx-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 24px; }
 .adminx-group ul { margin: 0; padding-left: 1.1em; }

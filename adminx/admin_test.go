@@ -80,6 +80,13 @@ func newFixture(t *testing.T) *fixture {
 							f.ran = append(f.ran, fmt.Sprintf("%s:%s:%d", key, in.String("what"), in.Int("item")))
 							return nil
 						}},
+					{Name: "token", Title: "Выпустить токен", Done: "Токен выпущен.",
+						Reveal: func(_ context.Context, key string, in Input) (string, error) {
+							if key == "2" {
+								return "", &Error{Message: "Не ему"}
+							}
+							return "secret-of-" + key, nil
+						}},
 					{Name: "hidden", Title: "Скрытое", Allowed: func(Row) bool { return false }, Run: func(context.Context, string, Input) error {
 						return errors.New("never")
 					}},
@@ -318,6 +325,21 @@ func TestRelatedAndIndexActions(t *testing.T) {
 	resp, _ := f.do("POST", "/admin/items/25/delete", url.Values{"next": {"/admin/owners/1/"}})
 	if loc := resp.Header.Get("Location"); loc != "/admin/owners/1/?done=deleted" {
 		t.Errorf("delete of a related row returns to %s", loc)
+	}
+
+	// Reveal: the secret in the answer itself (no redirect, not cached), a refusal as of Run.
+	resp, body = f.do("POST", "/admin/owners/1/action/token", url.Values{})
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("reveal: %d %v", resp.StatusCode, resp.Header)
+	}
+	has(t, body, "Токен выпущен.", "<code>secret-of-1</code>", "больше это значение не будет показано")
+	resp, body = f.do("POST", "/admin/owners/2/action/token", url.Values{})
+	if resp.StatusCode != http.StatusUnprocessableEntity || strings.Contains(body, "secret-of") {
+		t.Fatalf("refused reveal: %d", resp.StatusCode)
+	}
+	has(t, body, "Не ему")
+	if resp, _ = f.do("POST", "/admin", url.Values{"action": {"token"}}); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("reveal of the index: %d", resp.StatusCode)
 	}
 
 	_, body = f.do("GET", "/admin", nil)

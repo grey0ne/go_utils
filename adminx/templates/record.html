@@ -6,6 +6,7 @@
   <h1>{{.Table.Title}} {{if .Create}}— {{m "new_record"}}{{else}}#{{.Key}}{{end}}</h1>
   {{with .Site}}<p><a href="{{.}}" target="_blank" rel="noopener">{{m "open_on_site"}}</a></p>{{end}}
   {{with .Done}}<p class="adminx-done" role="status">{{.}}</p>{{end}}
+  {{with .Secret}}<div class="adminx-secret"><code>{{.}}</code><p>{{m "secret_once"}}</p></div>{{end}}
   {{with .Error}}<p class="adminx-error" role="alert">{{.}}</p>{{end}}
   {{if and (not .Create) (not .Table.Editable)}}
   <dl class="adminx-view">{{range .Fields}}<dt>{{.Field.Title}}</dt><dd>{{template "adminx-ro" .}}</dd>{{end}}</dl>

@@ -81,6 +81,10 @@ type Action struct {
 	// Run makes the change (key: the row's, "" on the index); an *Error is shown on the page,
 	// another error is a server error.
 	Run func(ctx context.Context, key string, in Input) error
+	// Reveal, in place of Run, makes the change and returns a secret shown once (a new token): the
+	// record's page is rendered with it in the answer itself — never in a URL, a redirect or a log.
+	// Only actions of a record (Table.Actions).
+	Reveal func(ctx context.Context, key string, in Input) (string, error)
 }
 
 // Input is what the form of an action sent, checked by its Fields (nil: empty and Null).
