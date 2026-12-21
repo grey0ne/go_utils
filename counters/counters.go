@@ -45,10 +45,11 @@ func (c Config) Enabled() bool { return c.YandexMetrica != "" || c.GoogleAnalyti
 // The counters' hosts by CSP directive. Yandex Metrica: the tag (mc.yandex.ru, its parts on
 // yastatic.net), the hits (mc.yandex.ru / .com), its pixels (yandex.ru; its cookie matching with
 // Google, yandex.ru/an/mapuid/googledctssp/, redirects to cm.g.doubleclick.net), the frames of the
-// webvisor and the click map. Google Analytics 4 (Google's CSP guide; Google signals are off in
-// counters.js, so nothing goes to doubleclick.net or the country domains www.google.<tld>): the
+// webvisor and the click map. Google Analytics 4 (Google's CSP guide, with Google signals): the
 // tag on googletagmanager.com, the hits on google-analytics.com, analytics.google.com (also without
-// a subdomain: "*." does not match it) and www.google.com.
+// a subdomain: "*." does not match it) and www.google.com; Google signals' hits on
+// stats.g.doubleclick.net and the ga-audiences pixel on the visitor's country's www.google.<tld>.
+// A TLD takes no wildcard: googleTLDs are the countries seen in the CSP reports, add new ones.
 var (
 	yandex = map[string]string{
 		"script":  "https://mc.yandex.ru https://yastatic.net",
@@ -58,9 +59,10 @@ var (
 	}
 	google = map[string]string{
 		"script":  "https://*.googletagmanager.com",
-		"connect": "https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://www.google.com",
-		"img":     "https://*.google-analytics.com https://*.googletagmanager.com https://www.google.com",
+		"connect": "https://*.google-analytics.com https://analytics.google.com https://*.analytics.google.com https://*.googletagmanager.com https://*.g.doubleclick.net https://www.google.com" + googleTLDs,
+		"img":     "https://*.google-analytics.com https://*.googletagmanager.com https://*.g.doubleclick.net https://www.google.com" + googleTLDs,
 	}
+	googleTLDs = " https://www.google.ru https://www.google.com.ua https://www.google.de"
 )
 
 func (c Config) sources(directive string) string {
