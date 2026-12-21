@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,6 +40,50 @@ type fakeNode struct {
 	client   *http.Client
 	control  *bufio.Reader
 	instance string
+	pumpOnce sync.Once
+	lines    chan string
+}
+
+// controlLines: the control stream's lines after "ready", read in the background (a read with
+// a timeout must not lose the line it was waiting for).
+func (n *fakeNode) controlLines() chan string {
+	n.pumpOnce.Do(func() {
+		n.lines = make(chan string, 64)
+		go func() {
+			defer close(n.lines)
+			for {
+				line, err := n.control.ReadString('\n')
+				if err != nil {
+					return
+				}
+				n.lines <- strings.TrimSuffix(line, "\n")
+			}
+		}()
+	})
+	return n.lines
+}
+
+// expectLine: the next control line within a second.
+func (n *fakeNode) expectLine(t *testing.T, want string) {
+	t.Helper()
+	select {
+	case line := <-n.controlLines():
+		if line != want {
+			t.Fatalf("control line %q, want %q", line, want)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("no control line, want %q", want)
+	}
+}
+
+// expectNoLine: no control line for a while.
+func (n *fakeNode) expectNoLine(t *testing.T) {
+	t.Helper()
+	select {
+	case line := <-n.controlLines():
+		t.Fatalf("unexpected control line %q", line)
+	case <-time.After(100 * time.Millisecond):
+	}
 }
 
 func newFakeBalancer(t *testing.T) *fakeBalancer {

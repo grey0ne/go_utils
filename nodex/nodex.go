@@ -17,6 +17,14 @@
 // public HTTPS listener of a domain of its own site: NODE_URL=https://ci.example.com/_grey/node
 // (the balancer's client of the project has remote_nodes: true). The protocol is the same.
 //
+// Several balancers (NODE_URL lists them, separated by spaces; Options.URLs): the node keeps a
+// connection to each and serves on all of them, so every balancer reaches every instance. The
+// first is the balancer of the instance's server: the bus rides only its connection (the mesh of
+// balancers delivers the messages to the others) and forwarding goes through it.
+//
+// Keys (keys.go): a node names what it holds (Announce, Withdraw) on every connection, and any
+// instance of the project reaches the holder of a key through the balancer (Forwarder).
+//
 // httpx.Serve uses it when NODE_URL is set.
 package nodex
 
@@ -66,7 +74,11 @@ type Options struct {
 	// https://<a domain of the project's site>/_grey/node from another machine (TLS, port 443 by
 	// default; the balancer's client of the project needs remote_nodes: true).
 	URL string
-	// TLSConfig for an https URL (default: the system's roots, the URL's host as the server name).
+	// URLs: the other balancers the node connects to as well (the balancers of the other servers,
+	// over their public listeners). URL is the first one: the bus and forwarding use it.
+	URLs []string
+	// TLSConfig for an https URL (default: the system's roots, the URL's host as the server name;
+	// a ServerName set here is used for every https URL).
 	TLSConfig *tls.Config
 	// Token: the project's token (its bus client at the balancer).
 	Token string
@@ -76,18 +88,23 @@ type Options struct {
 	// (default 25 s; the container's stop grace period must be longer: deploy gives node
 	// services 30 s, Docker's default is 10 s).
 	Drain time.Duration
-	// ReadyFile, when set, is created once the node first said "ready" and never removed: the
-	// container's healthcheck (`test -f`), so a rolling update waits for the new node to serve
-	// before it stops the old one. A balancer restart later does not make the container unhealthy.
+	// ReadyFile, when set, is created once the node first said "ready" to every balancer and
+	// never removed: the container's healthcheck (`test -f`), so a rolling update waits for the new
+	// node to serve (and every balancer to know its keys) before it stops the old one. A balancer
+	// of another server that stays unreachable delays it by ReadyWait at most, counted from the
+	// first balancer's "ready". A balancer restart later does not make the container unhealthy.
 	ReadyFile string
+	// ReadyWait: see ReadyFile (default 20 s).
+	ReadyWait time.Duration
 	Log       *slog.Logger
 }
 
-// FromEnv: the options of NODE_URL with NODE_TOKEN (else BUS_TOKEN), NODE_INSTANCE (else the
+// FromEnv: the options of NODE_URL (one URL, or several separated by spaces: the first is the
+// balancer of the instance's server) with NODE_TOKEN (else BUS_TOKEN), NODE_INSTANCE (else the
 // hostname) and NODE_READY_FILE; ok is false without NODE_URL (the service listens on its port as before).
 func FromEnv(log *slog.Logger) (Options, bool, error) {
-	nodeURL := os.Getenv("NODE_URL")
-	if nodeURL == "" {
+	urls := strings.Fields(os.Getenv("NODE_URL"))
+	if len(urls) == 0 {
 		return Options{}, false, nil
 	}
 	token := cmp.Or(os.Getenv("NODE_TOKEN"), os.Getenv("BUS_TOKEN"))
@@ -95,28 +112,60 @@ func FromEnv(log *slog.Logger) (Options, bool, error) {
 		return Options{}, false, errors.New("NODE_URL is set but neither NODE_TOKEN nor BUS_TOKEN is")
 	}
 	host, _ := os.Hostname()
-	return Options{URL: nodeURL, Token: token, Instance: cmp.Or(os.Getenv("NODE_INSTANCE"), host),
+	return Options{URL: urls[0], URLs: urls[1:], Token: token, Instance: cmp.Or(os.Getenv("NODE_INSTANCE"), host),
 		ReadyFile: os.Getenv("NODE_READY_FILE"), Log: log}, true, nil
 }
 
-// Serve serves h as a node until ctx is cancelled and the node is drained; it reconnects (pause
-// growing up to 5 s) whenever the connection is lost or refused. It returns nil after the drain,
-// an error only for invalid options.
-func Serve(ctx context.Context, h http.Handler, opts Options) error {
-	u, err := url.Parse(opts.URL)
+// parseURL: a balancer's node endpoint.
+func parseURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || !slices.Contains([]string{"http", "ws", "https", "wss"}, u.Scheme) {
-		return fmt.Errorf("nodex: URL %q: http://host:port/node or https://domain/_grey/node expected", opts.URL)
+		return nil, fmt.Errorf("nodex: URL %q: http://host:port/node or https://domain/_grey/node expected", raw)
+	}
+	return u, nil
+}
+
+// Serve serves h as a node of every balancer of opts until ctx is cancelled and the node is
+// drained from all of them; it reconnects to each (pause growing up to 5 s) whenever its
+// connection is lost or refused. It returns nil after the drain, an error only for invalid options.
+func Serve(ctx context.Context, h http.Handler, opts Options) error {
+	raw := append([]string{opts.URL}, opts.URLs...)
+	urls := make([]*url.URL, 0, len(raw))
+	for _, r := range raw {
+		u, err := parseURL(r)
+		if err != nil {
+			return err
+		}
+		urls = append(urls, u)
 	}
 	opts.Drain = cmp.Or(opts.Drain, 25*time.Second)
+	opts.ReadyWait = cmp.Or(opts.ReadyWait, 20*time.Second)
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	n := &node{opts: opts, url: u, handler: h, tunnel: &http.Server{Handler: h, ErrorLog: slog.NewLogLogger(opts.Log.Handler(), slog.LevelDebug)}}
+	state := &serveState{opts: opts, balancers: len(urls), ready: map[int]bool{}}
+	tunnel := &http.Server{Handler: h, ErrorLog: slog.NewLogLogger(opts.Log.Handler(), slog.LevelDebug)}
+	var wg sync.WaitGroup
+	for i, u := range urls {
+		n := &node{opts: opts, url: u, index: i, handler: h, tunnel: tunnel, state: state}
+		if len(urls) > 1 {
+			n.opts.Log = opts.Log.With("balancer", u.Host)
+		}
+		wg.Go(func() { n.run(ctx) })
+	}
+	wg.Wait()
+	state.stop()
+	return nil
+}
+
+// run keeps the node connected to its balancer until ctx is cancelled and the node is drained.
+func (n *node) run(ctx context.Context) {
+	opts := n.opts
 	backoff := 100 * time.Millisecond
 	for {
 		connected, err := n.session(ctx)
 		if ctx.Err() != nil {
-			return nil
+			return
 		}
 		if connected {
 			backoff = 100 * time.Millisecond // it was serving: reconnect at once
@@ -124,7 +173,7 @@ func Serve(ctx context.Context, h http.Handler, opts Options) error {
 		opts.Log.Warn("node: disconnected from the balancer, reconnecting", "err", err, "in", backoff)
 		select {
 		case <-ctx.Done():
-			return nil
+			return
 		case <-time.After(backoff):
 		}
 		backoff = min(backoff*2, maxBackoff)
@@ -132,23 +181,70 @@ func Serve(ctx context.Context, h http.Handler, opts Options) error {
 }
 
 type node struct {
-	opts      Options
-	url       *url.URL
-	handler   http.Handler
-	tunnel    *http.Server
-	readyOnce sync.Once
+	opts Options
+	url  *url.URL
+	// index of the balancer in the options' list: 0 is the balancer of the instance's server.
+	index   int
+	handler http.Handler
+	tunnel  *http.Server
+	state   *serveState
 }
 
-// markReady creates Options.ReadyFile the first time the node is ready.
-func (n *node) markReady() {
-	if n.opts.ReadyFile == "" {
+// primary: the balancer of the instance's server (the bus rides its connection).
+func (n *node) primary() bool { return n.index == 0 }
+
+// serveState: what the connections to the balancers share — when the node is ready.
+type serveState struct {
+	opts      Options
+	balancers int
+	mu        sync.Mutex
+	ready     map[int]bool // the balancers the node has said "ready" to
+	wait      *time.Timer  // ReadyWait, from the first balancer's "ready"
+	once      sync.Once
+}
+
+// markReady: the node said "ready" to balancer i; the ready file once every balancer has heard
+// it, or ReadyWait after the first balancer has.
+func (s *serveState) markReady(i int) {
+	if s.opts.ReadyFile == "" {
 		return
 	}
-	n.readyOnce.Do(func() {
-		if err := os.WriteFile(n.opts.ReadyFile, []byte("ready\n"), 0o644); err != nil {
-			n.opts.Log.Warn("node: ready file", "path", n.opts.ReadyFile, "err", err)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ready[i] = true
+	switch {
+	case len(s.ready) == s.balancers:
+		go s.writeReady()
+	case i == 0 && s.wait == nil:
+		s.wait = time.AfterFunc(s.opts.ReadyWait, func() {
+			s.mu.Lock()
+			var missing []int
+			for j := range s.balancers {
+				if !s.ready[j] {
+					missing = append(missing, j)
+				}
+			}
+			s.mu.Unlock()
+			s.opts.Log.Warn("node: ready without every balancer", "missing", missing, "after", s.opts.ReadyWait)
+			s.writeReady()
+		})
+	}
+}
+
+func (s *serveState) writeReady() {
+	s.once.Do(func() {
+		if err := os.WriteFile(s.opts.ReadyFile, []byte("ready\n"), 0o644); err != nil {
+			s.opts.Log.Warn("node: ready file", "path", s.opts.ReadyFile, "err", err)
 		}
 	})
+}
+
+func (s *serveState) stop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wait != nil {
+		s.wait.Stop()
+	}
 }
 
 // session: one connection, until it ends; connected tells whether it got as far as serving.
@@ -171,7 +267,7 @@ func (n *node) session(ctx context.Context) (connected bool, err error) {
 	server.Protocols = new(http.Protocols)
 	server.Protocols.SetUnencryptedHTTP2(true)
 	go server.Serve(&oneConnListener{conn: c}) //nolint:errcheck // returns at once after the one Accept
-	n.opts.Log.Info("node: connected to the balancer", "url", n.opts.URL, "instance", n.opts.Instance)
+	n.opts.Log.Info("node: connected to the balancer", "url", n.url.String(), "instance", n.opts.Instance)
 	<-c.done
 	if ctx.Err() != nil {
 		return true, nil
@@ -335,24 +431,30 @@ func (n *node) serveStream(ctx context.Context, c *nodeConn) http.Handler {
 
 func (n *node) control(ctx context.Context, c *nodeConn, w http.ResponseWriter, r *http.Request) {
 	ctl := &control{w: w}
-	c.setControl(ctl)
-	bus.mu.Lock()
-	if bus.controls == nil {
-		bus.controls = map[*control]struct{}{}
+	if n.primary() {
+		c.setControl(ctl)
+		bus.mu.Lock()
+		if bus.controls == nil {
+			bus.controls = map[*control]struct{}{}
+		}
+		bus.controls[ctl] = struct{}{}
+		bus.mu.Unlock()
 	}
-	bus.controls[ctl] = struct{}{}
-	bus.mu.Unlock()
 	defer func() {
 		bus.mu.Lock()
 		delete(bus.controls, ctl)
 		bus.mu.Unlock()
+		removeKeyControl(ctl)
 		ctl.mu.Lock()
 		ctl.closed = true // the handler's writer is not used after it returns
 		ctl.mu.Unlock()
 	}()
 	ctl.line("ready")
-	n.markReady()
-	ctl.announceBus()
+	addKeyControl(ctl) // the keys held so far, then every change
+	n.state.markReady(n.index)
+	if n.primary() {
+		ctl.announceBus()
+	}
 	select {
 	case <-r.Context().Done():
 		return
