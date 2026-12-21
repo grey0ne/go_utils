@@ -25,7 +25,9 @@
       window.dataLayer = window.dataLayer || [];
       window.gtag = function () { window.dataLayer.push(arguments); };
       window.gtag("js", new Date());
-      window.gtag("config", ga);
+      // No Google signals: their hits go to stats.g.doubleclick.net and the visitor's country's
+      // www.google.<tld> (ga-audiences), hosts no CSP can list (a TLD takes no wildcard).
+      window.gtag("config", ga, { allow_google_signals: false, allow_ad_personalization_signals: false });
       load("https://www.googletagmanager.com/gtag/js?id=" + encodeURIComponent(ga));
     }
   }
