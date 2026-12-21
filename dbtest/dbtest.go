@@ -4,13 +4,13 @@
 // Every query of the code under test must have a name (db.Query, db.Exec, db.Named): one without
 // fails the test. The tests' own queries (a _test.go file calling pgx directly) may go unnamed.
 //
-// The database comes from TEST_DATABASE_URL, or from the DATABASE_* variables (sslmode
-// "disable" by default). Without either the test is skipped. In the Grey projects it is the
-// project's test database <name>_test in the shared dev Postgres (deploy README: Tests), never
-// the dev data:
+// The database comes from TEST_DATABASE_URL only; without it the test is skipped. Never the
+// service's own DATABASE_* settings: in a dev container those name the dev data. In the Grey
+// projects it is the project's test database <name>_test in the shared dev Postgres (deploy
+// README: Tests):
 //
-//	pc test                                        # in the dev container
-//	TEST_DATABASE_URL=$(pc testdb) go test ./...   # on the host
+//	pc test                                                     # in the dev container
+//	TEST_DATABASE_URL=$(pc testdb) go -C go_backend test ./...  # on the host
 package dbtest
 
 import (
@@ -30,32 +30,14 @@ import (
 	"github.com/grey0ne/go_utils/db"
 )
 
-// URL is the test database URL; the test is skipped when there is none.
+// URL is TEST_DATABASE_URL; the test is skipped when it is not set.
 func URL(t testing.TB) string {
 	t.Helper()
-	if u := os.Getenv("TEST_DATABASE_URL"); u != "" {
-		return u
-	}
-	host := os.Getenv("DATABASE_HOST")
-	if host == "" {
+	u := os.Getenv("TEST_DATABASE_URL")
+	if u == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
 	}
-	port := os.Getenv("DATABASE_PORT")
-	if port == "" {
-		port = "5432"
-	}
-	mode := os.Getenv("DATABASE_SSLMODE")
-	if mode == "" {
-		mode = "disable"
-	}
-	u := url.URL{
-		Scheme:   "postgres",
-		User:     url.UserPassword(os.Getenv("DATABASE_USER"), os.Getenv("DATABASE_PASSWORD")),
-		Host:     host + ":" + port,
-		Path:     "/" + os.Getenv("DATABASE_NAME"),
-		RawQuery: "sslmode=" + mode,
-	}
-	return u.String()
+	return u
 }
 
 // Pool returns a pool whose search_path is a new schema with migrations applied (nil: empty).
