@@ -14,7 +14,7 @@ var (
 )
 
 // ShellRoutes mounts the shell's files on a ServeMux: /static/shell.css, /static/shell.js and the
-// icons of the "all projects" dialog (ProjectIconsPrefix).
+// icons of the "services" dialog (ProjectIconsPrefix).
 func ShellRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /static/shell.css", ShellCSS)
 	mux.Handle("GET /static/shell.js", ShellJS)

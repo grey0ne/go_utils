@@ -102,9 +102,9 @@
   .shell-nav, .shell-backdrop, .shell[data-open] .shell-nav, .shell[data-open] .shell-backdrop { transition: none; }
 }
 
-/* ---- all projects: a button in the sidebar's head and a dialog of tiles ----
+/* ---- services: a button in the sidebar's head and a dialog of tiles ----
 
-   <button type="button" class="shell-apps-button" data-shell-apps aria-label="All projects" title="All projects"><span></span></button>
+   <button type="button" class="shell-apps-button" data-shell-apps aria-label="Services" title="Services"><span></span></button>
    (in .shell-head, after the brand)
    <dialog class="shell-apps" id="shell-apps" aria-labelledby="shell-apps-title">        (outside .shell)
      <div class="shell-apps-head"><h2 id="shell-apps-title">Projects</h2>

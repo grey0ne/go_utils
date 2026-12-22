@@ -54,7 +54,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("[data-shell][data-open]"), function (r) { setOpen(r, false, false); });
   }
   if (wide.addEventListener) wide.addEventListener("change", function (e) { if (e.matches) closeAll(); });
-  // All projects: [data-shell-apps] opens the dialog #shell-apps (Escape and its form
+  // Services: [data-shell-apps] opens the dialog #shell-apps (Escape and its form
   // method="dialog" close it natively); a click outside its box closes it too.
   document.addEventListener("click", function (e) {
     var t = e.target instanceof Element ? e.target : null;

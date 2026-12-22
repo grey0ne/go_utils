@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Project is one of the projects in the shell's "all projects" dialog (shell.css): its name, its
+// Project is one of the projects in the shell's "services" dialog (shell.css): its name, its
 // address and its icon — a same-origin path of ProjectIcons (the icons are embedded here: a page's
 // CSP loads images of its own origin only); Current marks the page's own project.
 type Project struct {
@@ -22,7 +22,7 @@ const DefaultProjects = "Почта|https://mail.grey.one,Cloud|https://cloud.gr
 	"Money|https://money.grey.one,Feedback|https://feedback.grey.one,Todo|https://todo.grey.one,KB|https://kb.grey.one," +
 	"CI|https://ci.grey.one,Agents|https://ap.grey.one,ID|https://id.grey.one,Vault|https://vault.grey.one"
 
-// NoProjects as the setting gives no dialog (the page has no "all projects" button).
+// NoProjects as the setting gives no dialog (the page has no "services" button).
 const NoProjects = "-"
 
 // ParseProjects reads the projects of the dialog from a setting such as GREY_PROJECTS:
