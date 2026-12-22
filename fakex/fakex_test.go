@@ -234,3 +234,54 @@ func TestMux(t *testing.T) {
 		t.Fatalf("reset: %d", resp.StatusCode)
 	}
 }
+
+func TestOAuthRegistrationMetadataResource(t *testing.T) {
+	s := fakex.New("as")
+	o := &fakex.OAuth{Dynamic: true, Resource: "https://api.example/mcp"}
+	o.Mount(s, "/oauth")
+	s.Start(t)
+	resp, err := http.Get(s.URL + "/.well-known/oauth-authorization-server/oauth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var meta map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&meta)
+	resp.Body.Close()
+	if meta["issuer"] != s.URL+"/oauth" || meta["registration_endpoint"] != s.URL+"/oauth/register" {
+		t.Fatalf("metadata: %v", meta)
+	}
+	resp, err = http.Post(s.URL+"/oauth/register", "application/json", strings.NewReader(`{"redirect_uris":["https://app.example/cb"],"token_endpoint_auth_method":"none"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&reg)
+	resp.Body.Close()
+	id, _ := reg["client_id"].(string)
+	if resp.StatusCode != http.StatusCreated || id == "" || reg["client_secret"] != nil {
+		t.Fatalf("register: %d %v", resp.StatusCode, reg)
+	}
+	authorize := func(resource string) int {
+		c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		r, err := c.Get(s.URL + "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {id},
+			"redirect_uri": {"https://app.example/cb"}, "resource": {resource}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	if st := authorize("https://other.example/"); st != http.StatusBadRequest {
+		t.Fatalf("another resource: %d", st)
+	}
+	if st := authorize("https://api.example/mcp"); st != http.StatusFound {
+		t.Fatalf("the resource: %d", st)
+	}
+	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	r, _ := c.Get(s.URL + "/oauth/authorize?" + url.Values{"response_type": {"code"}, "client_id": {"unknown"},
+		"redirect_uri": {"https://app.example/cb"}, "resource": {"https://api.example/mcp"}}.Encode())
+	r.Body.Close()
+	if r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("an unregistered client: %d", r.StatusCode)
+	}
+}

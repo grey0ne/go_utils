@@ -9,7 +9,7 @@ Rules:
 - Backward compatible within v0 minor bumps as far as possible: the projects upgrade one by one.
   A breaking change gets a note in the tag message and the projects are updated in the same go.
 - Dependencies: the standard library and pgx only. Think twice before adding one: every project
-  inherits it. The one exception: `mcpx` uses the official MCP SDK (`modelcontextprotocol/go-sdk`),
+  inherits it. The one exception: `mcpx` (and its `mcpx/mcpclient`, the client of other MCP servers) uses the official MCP SDK (`modelcontextprotocol/go-sdk`),
   imported by no other package, so a project without MCP never compiles it; `apix` uses
   `google/jsonschema-go` (the MCP SDK's own schema library, no dependencies of its own): the schemas of
   the operations, their validation and the OpenAPI description; and `sentryx` uses the
@@ -90,6 +90,9 @@ Rules:
   unless explicitly asked; one fake per service, next to its client, on `fakex`).
 - Telegram's Bot API goes through `telegram` (its fake `telegram/telegramtest`), never a project-local client;
   a method a project needs is added there (with the fake's side), the project keeps only its bot and formatting.
+- Requests to URLs that users or other servers give (`mcpx/mcpclient`: the MCP servers users connect and their
+  OAuth metadata) go through `mcpclient.Guard` (https, the dialed address checked after DNS and on every redirect,
+  `Public` by default): never a plain `http.Client` on such a URL. A credential goes only to its server's origin.
 - `fakex` (fakes of external services for the projects' tests and dev containers) is standard library
   only and never imported by a service's own code; what several fakes need (OAuth, the journal,
   failures) is added there, never copied between projects.
