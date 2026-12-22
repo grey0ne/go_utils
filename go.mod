@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/VictoriaMetrics/metrics v1.45.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.17
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/jsonschema-go v0.4.3
 	github.com/jackc/pgx/v5 v5.13.0
