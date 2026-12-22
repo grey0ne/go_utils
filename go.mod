@@ -3,7 +3,7 @@ module github.com/grey0ne/go_utils
 go 1.27.4
 
 require (
-	github.com/VictoriaMetrics/metrics v1.45.0
+	github.com/VictoriaMetrics/metrics v1.45.1
 	github.com/coder/websocket v1.8.16
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/jsonschema-go v0.4.3
