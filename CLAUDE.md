@@ -6,6 +6,9 @@ versioned module (`go get …@vX.Y.Z`) by greyid, greymail, odaq, money. See REA
 Rules:
 - Project-agnostic: no project names, routes, tables or texts. What differs between projects is a
   parameter (cookie name, redirect URI, migrations FS, CSP).
+  The one exception: the shell's "all projects" list (`httpx.DefaultProjects`, the icons in
+  `httpx/assets/projects`) — the Grey services, shared by every project (a project may override it with
+  `GREY_PROJECTS`); the public projects are never in it.
 - Backward compatible within v0 minor bumps as far as possible: the projects upgrade one by one.
   A breaking change gets a note in the tag message and the projects are updated in the same go.
 - Dependencies: the standard library and pgx only. Think twice before adding one: every project

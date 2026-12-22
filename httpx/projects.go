@@ -15,10 +15,27 @@ type Project struct {
 	Current         bool
 }
 
+// DefaultProjects is the list of the dialog shared by every project, in the format of ParseProjects:
+// the Grey services (the public projects — sites and games for everyone — are not in it). A new
+// service is added here (with its icon in assets/projects), not in the projects' settings.
+const DefaultProjects = "Почта|https://mail.grey.one,Cloud|https://cloud.grey.one,Metrics|https://metrics.grey.one," +
+	"Money|https://money.grey.one,Feedback|https://feedback.grey.one,Todo|https://todo.grey.one,KB|https://kb.grey.one," +
+	"CI|https://ci.grey.one,Agents|https://ap.grey.one,ID|https://id.grey.one,Vault|https://vault.grey.one"
+
+// NoProjects as the setting gives no dialog (the page has no "all projects" button).
+const NoProjects = "-"
+
 // ParseProjects reads the projects of the dialog from a setting such as GREY_PROJECTS:
 // "Name|https://host,Name|https://host" (commas between projects, the name before |). self is the
-// running project's public URL: the project on its host is Current. An empty setting gives none.
+// running project's public URL: the project on its host is Current. An empty setting gives
+// DefaultProjects (a project overrides the list only by setting its own); NoProjects gives none.
 func ParseProjects(setting, self string) ([]Project, error) {
+	switch strings.TrimSpace(setting) {
+	case "":
+		setting = DefaultProjects
+	case NoProjects:
+		return nil, nil
+	}
 	var out []Project
 	selfHost := ""
 	if u, err := url.Parse(self); err == nil {

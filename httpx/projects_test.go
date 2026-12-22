@@ -18,8 +18,30 @@ func TestParseProjects(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err := ParseProjects("", "https://x"); err != nil || got != nil {
-		t.Fatalf("empty: %+v %v", got, err)
+	if got, err := ParseProjects(" - ", "https://x"); err != nil || got != nil {
+		t.Fatalf("none: %+v %v", got, err)
+	}
+	// an empty setting is the shared list; every project of it has an icon of its own
+	def, err := ParseProjects("", "https://kb.grey.one")
+	if err != nil || len(def) < 10 {
+		t.Fatalf("default: %+v %v", def, err)
+	}
+	current := 0
+	for _, p := range def {
+		if p.Icon == ProjectIconsPrefix+"default.svg" {
+			t.Errorf("%s: no icon", p.URL)
+		}
+		if p.Current {
+			current++
+		}
+	}
+	if current != 1 {
+		t.Errorf("current: %d", current)
+	}
+	for _, public := range []string{"grey.one", "terra.grey.one", "rhouse.grey.one", "drawr.app", "meta-game.io", "odaq.grey.one"} {
+		if strings.Contains(DefaultProjects, "https://"+public+",") || strings.HasSuffix(DefaultProjects, "https://"+public) {
+			t.Errorf("public %s in the default list", public)
+		}
 	}
 	for _, bad := range []string{"Money", "|https://x", "X|javascript:alert(1)", "X|ftp://x", "X|https://"} {
 		if _, err := ParseProjects(bad, ""); err == nil {
