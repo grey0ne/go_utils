@@ -5,13 +5,15 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/grey0ne/go_utils/db"
 	"github.com/grey0ne/go_utils/dbtest"
 	"github.com/grey0ne/go_utils/tasks"
 )
@@ -29,12 +31,27 @@ var migrations = fstest.MapFS{"0001_tasks.sql": {Data: []byte(`
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
-func scheduler(pool *pgxpool.Pool, owner string) *tasks.Scheduler {
-	s := tasks.New(pool, quiet)
-	s.Poll = 20 * time.Millisecond
+// scheduler: an instance that never polls (Poll an hour), so every test shows the tasks start
+// when they fall due, a lease's end and RunNow wake it, not a poll.
+func scheduler(q db.Querier, owner string) *tasks.Scheduler {
+	s := tasks.New(q, quiet)
+	s.Poll = time.Hour
 	s.Lease = 300 * time.Millisecond
 	s.Owner = owner
 	return s
+}
+
+// counting counts the claims of a scheduler.
+type counting struct {
+	db.Querier
+	claims atomic.Int32
+}
+
+func (c *counting) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if strings.Contains(sql, "background_tasks.claim") {
+		c.claims.Add(1)
+	}
+	return c.Querier.Query(ctx, sql, args...)
 }
 
 // start runs the schedulers until the test ends.
@@ -237,6 +254,66 @@ func TestShutdownHandsOver(t *testing.T) {
 	b.Every("sync", time.Hour, func(context.Context) error { runs.Add(1); return nil })
 	start(t, b)
 	eventually(t, "the run on the next instance", func() bool { return runs.Load() == 1 })
+}
+
+// Between two runs an instance sleeps: no claim until the task falls due.
+func TestNoPolling(t *testing.T) {
+	q := &counting{Querier: dbtest.Pool(t, migrations)}
+	var runs atomic.Int32
+	s := scheduler(q, "a")
+	s.Every("sync", 500*time.Millisecond, func(context.Context) error { runs.Add(1); return nil })
+	start(t, s)
+	time.Sleep(1200 * time.Millisecond) // runs at about 0, 500, 1000 ms
+	if n := runs.Load(); n != 3 {
+		t.Errorf("runs in 1.2 s at 500 ms: %d, want 3", n)
+	}
+	// Each run: the claim that starts it and the one after it ends; no others.
+	if n := q.claims.Load(); n > 7 {
+		t.Errorf("claims in 1.2 s: %d, want at most 7 for 3 runs", n)
+	}
+}
+
+// RunNow during a run of this instance: the task runs again as soon as it ends.
+func TestRunNowWhileRunning(t *testing.T) {
+	pool := dbtest.Pool(t, migrations)
+	var runs atomic.Int32
+	release := make(chan struct{})
+	s := scheduler(pool, "a")
+	s.Every("sync", time.Hour, func(context.Context) error {
+		if runs.Add(1) == 1 {
+			<-release
+		}
+		return nil
+	})
+	start(t, s)
+	eventually(t, "the first run", func() bool { return runs.Load() == 1 })
+	if err := s.RunNow(context.Background(), "sync"); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	eventually(t, "the requested run", func() bool { return runs.Load() == 2 })
+}
+
+// An instance stopped mid-run hands the task over to one already running: the other wakes at
+// the end of the lease it saw, not at a poll.
+func TestShutdownHandsOverToRunning(t *testing.T) {
+	pool := dbtest.Pool(t, migrations)
+	started := make(chan struct{})
+	a := scheduler(pool, "a")
+	a.Every("sync", time.Hour, func(ctx context.Context) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	stopA := start(t, a)
+	<-started
+	var runs atomic.Int32
+	b := scheduler(pool, "b")
+	b.Every("sync", time.Hour, func(context.Context) error { runs.Add(1); return nil })
+	start(t, b)
+	time.Sleep(100 * time.Millisecond) // b has seen a's lease
+	stopA()
+	eventually(t, "the run on b", func() bool { return runs.Load() == 1 })
 }
 
 func TestTimeout(t *testing.T) {

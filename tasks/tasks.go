@@ -22,10 +22,14 @@
 //	    run_requested_at timestamptz    -- RunNow: due at once
 //	);
 //
-// Every Poll an instance claims the shared tasks that are due — never started, started an interval
-// ago or more, or requested by RunNow — and not leased by another instance, in one UPDATE: two
-// instances never claim the same run. The interval is the code's (a changed interval applies at
-// once) and counts from the start of the last run, on the database's clock. While a task runs its
+// An instance claims the shared tasks that are due — never started, started an interval ago or
+// more, or requested by RunNow — and not leased by another instance, in one UPDATE: two instances
+// never claim the same run. The same statement returns when the next of its other tasks falls due
+// (its interval after the last start, or the end of another instance's lease), and the instance
+// sleeps until then: it does not poll. It also wakes when RunNow is called in it, when one of its
+// runs ends (a run requested meanwhile starts again), and every Poll at the latest (a row changed
+// by another process). The interval is the code's (a changed interval applies at once) and counts
+// from the start of the last run, on the database's clock. While a task runs its
 // lease (Lease) is extended; an instance that dies leaves a lease that expires, and another one
 // runs the task again; an instance that cannot extend its lease (lost it, or the database is gone
 // for a whole lease) cancels the run. A run cancelled by the shutdown is due again at once, for
@@ -84,10 +88,9 @@ type task struct {
 
 // Scheduler runs the tasks of one instance.
 type Scheduler struct {
-	// Poll: how often due shared tasks are looked for; it bounds how late a shared task starts.
-	// Default: a sixtieth of the shortest shared interval, within 10 s … 5 min (an hourly cleanup
-	// polls every minute, not every 10 s; a 5-minute sync every 10 s). RunNow of this instance
-	// wakes it at once whatever the Poll.
+	// Poll: the longest sleep between two looks at background_tasks (default 1 h). A task starts
+	// when it falls due whatever the Poll; the Poll only bounds how late a change made by another
+	// process (a row changed by hand, RunNow of a process that runs no scheduler) is seen.
 	Poll time.Duration
 	// Lease: how long a claimed run is held without being extended (default 1 min); it is
 	// extended every third of it, and bounds how soon a run of a dead instance is taken over.
@@ -147,8 +150,8 @@ func (s *Scheduler) add(t *task, opts []Option) {
 	s.tasks = append(s.tasks, t)
 }
 
-// RunNow makes a shared task due at once, for whichever instance polls first (this one
-// immediately); a running task runs again when it ends.
+// RunNow makes a shared task due at once: this instance claims it immediately; a task running
+// (here or on another instance) runs again when that run ends.
 func (s *Scheduler) RunNow(ctx context.Context, name string) error {
 	tag, err := db.Exec(ctx, s.q, "background_tasks.run_now", `
 		INSERT INTO background_tasks (name, run_requested_at) VALUES ($1, now())
@@ -157,10 +160,7 @@ func (s *Scheduler) RunNow(ctx context.Context, name string) error {
 		return err
 	}
 	if tag.RowsAffected() > 0 {
-		select {
-		case s.wake <- struct{}{}:
-		default:
-		}
+		s.wakeUp()
 	}
 	return nil
 }
@@ -184,9 +184,7 @@ func (s *Scheduler) Start(ctx context.Context) (wait func()) {
 func (s *Scheduler) Run(ctx context.Context) {
 	s.mu.Lock()
 	s.started = true
-	if s.Poll == 0 {
-		s.Poll = defaultPoll(s.tasks)
-	}
+	s.Poll = cmp.Or(s.Poll, defaultPoll)
 	s.Lease = cmp.Or(s.Lease, time.Minute)
 	if s.Owner == "" {
 		host, _ := os.Hostname()
@@ -205,41 +203,47 @@ func (s *Scheduler) Run(ctx context.Context) {
 			shared = append(shared, t)
 		}
 	}
-	if len(shared) > 0 {
-		tick := time.NewTicker(s.Poll)
-		for {
-			for _, t := range s.claim(ctx, shared) {
-				wg.Go(func() { s.runShared(ctx, t) })
-			}
-			select {
-			case <-tick.C:
-			case <-s.wake:
-				continue
-			case <-ctx.Done():
-			}
-			if ctx.Err() != nil {
-				break
-			}
+	for len(shared) > 0 {
+		claimed, wait := s.claim(ctx, shared)
+		for _, t := range claimed {
+			wg.Go(func() { s.runShared(ctx, t) })
 		}
-		tick.Stop()
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+		case <-s.wake:
+		case <-ctx.Done():
+		}
+		timer.Stop()
+		if ctx.Err() != nil {
+			break
+		}
 	}
 	wg.Wait()
 }
 
-// defaultPoll: a sixtieth of the shortest shared interval, within 10 s … 5 min.
-func defaultPoll(tasks []*task) time.Duration {
-	poll := 5 * time.Minute
-	for _, t := range tasks {
-		if !t.local {
-			poll = min(poll, t.interval/60)
-		}
+const (
+	// defaultPoll: the longest sleep, by default.
+	defaultPoll = time.Hour
+	// retryAfter: the sleep after a database error (at most the Poll).
+	retryAfter = 10 * time.Second
+	// minSleep: the sleep when a task looked due but was not claimed (another instance claimed it
+	// while the statement ran), so that a stale view never makes the loop spin.
+	minSleep = time.Second
+)
+
+// wakeUp wakes the loop at once (a buffered signal: several calls before it wakes are one).
+func (s *Scheduler) wakeUp() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
-	return max(poll, 10*time.Second)
 }
 
-// claim takes the due shared tasks this instance is not running; a database error is logged
-// and the next poll tries again.
-func (s *Scheduler) claim(ctx context.Context, shared []*task) []*task {
+// claim takes the due shared tasks this instance is not running and says how long to sleep:
+// until the next of the others falls due, at most the Poll. A database error is logged and the
+// claim tried again after retryAfter.
+func (s *Scheduler) claim(ctx context.Context, shared []*task) (claimed []*task, wait time.Duration) {
 	byName := map[string]*task{}
 	var names []string
 	var secs []float64
@@ -253,53 +257,75 @@ func (s *Scheduler) claim(ctx context.Context, shared []*task) []*task {
 	}
 	s.mu.Unlock()
 	if len(names) == 0 {
-		return nil
+		return nil, s.Poll // every one is running here: the end of a run wakes the loop
 	}
-	// The rows of new tasks once; then one UPDATE claims the due ones: a row locked by another
-	// instance's claim is re-checked after its commit, so a run is claimed once.
+	failed := func(err error) ([]*task, time.Duration) {
+		s.logDB(ctx, err)
+		return nil, min(retryAfter, s.Poll)
+	}
+	// The rows of new tasks once; then one statement claims the due ones — a row locked by another
+	// instance's claim is re-checked after its commit, so a run is claimed once — and returns, in
+	// a row without a name, the seconds until the next of the others falls due: its interval after
+	// the last start, at once when requested, or the end of another instance's lease (it may die).
+	// The SELECT sees the rows as they were before the UPDATE (one snapshot): the claimed ones are
+	// left out by name.
 	if !s.registered {
 		if _, err := db.Exec(ctx, s.q, "background_tasks.register", `
 			INSERT INTO background_tasks (name) SELECT unnest($1::text[]) ON CONFLICT (name) DO NOTHING`, names); err != nil {
-			s.logDB(ctx, err)
-			return nil
+			return failed(err)
 		}
 		s.registered = true
 	}
 	rows, err := db.Query(ctx, s.q, "background_tasks.claim", `
-		UPDATE background_tasks t
-		SET locked_by = $3, locked_until = now() + make_interval(secs => $4),
-		    last_started_at = now(), run_requested_at = NULL
-		FROM unnest($1::text[], $2::float8[]) AS d(name, secs)
-		WHERE t.name = d.name
-		  AND (t.locked_until IS NULL OR t.locked_until < now())
-		  AND (t.last_started_at IS NULL OR t.run_requested_at IS NOT NULL
-		       OR t.last_started_at <= now() - make_interval(secs => d.secs))
-		RETURNING t.name`, names, secs, s.Owner, s.Lease.Seconds())
+		WITH d AS (SELECT * FROM unnest($1::text[], $2::float8[]) AS d(name, secs)),
+		claimed AS (
+			UPDATE background_tasks t
+			SET locked_by = $3, locked_until = now() + make_interval(secs => $4),
+			    last_started_at = now(), run_requested_at = NULL
+			FROM d
+			WHERE t.name = d.name
+			  AND (t.locked_until IS NULL OR t.locked_until < now())
+			  AND (t.last_started_at IS NULL OR t.run_requested_at IS NOT NULL
+			       OR t.last_started_at <= now() - make_interval(secs => d.secs))
+			RETURNING t.name)
+		SELECT name, NULL::float8 FROM claimed
+		UNION ALL
+		SELECT NULL, extract(epoch FROM min(CASE
+			WHEN t.locked_until >= now() THEN t.locked_until
+			WHEN t.last_started_at IS NULL OR t.run_requested_at IS NOT NULL THEN now()
+			ELSE t.last_started_at + make_interval(secs => d.secs) END) - now())::float8
+		FROM background_tasks t JOIN d ON d.name = t.name
+		WHERE t.name NOT IN (SELECT name FROM claimed)`, names, secs, s.Owner, s.Lease.Seconds())
 	if err != nil {
-		s.logDB(ctx, err)
-		return nil
+		return failed(err)
 	}
-	var claimed []*task
+	wait = s.Poll
 	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
+		var name *string
+		var next *float64
+		if err := rows.Scan(&name, &next); err != nil {
 			rows.Close()
-			s.logDB(ctx, err)
-			return nil
+			return failed(err)
 		}
-		claimed = append(claimed, byName[name])
+		switch {
+		case name != nil:
+			claimed = append(claimed, byName[*name])
+		case next != nil && *next <= 0:
+			wait = min(minSleep, s.Poll)
+		case next != nil:
+			wait = min(time.Duration(*next*float64(time.Second)), s.Poll)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		// The UPDATE may have committed: the leases expire and the tasks are claimed again.
-		s.logDB(ctx, err)
-		return nil
+		return failed(err)
 	}
 	s.mu.Lock()
 	for _, t := range claimed {
 		s.running[t.name] = true
 	}
 	s.mu.Unlock()
-	return claimed
+	return claimed, wait
 }
 
 func (s *Scheduler) logDB(ctx context.Context, err error) {
@@ -314,6 +340,7 @@ func (s *Scheduler) runShared(ctx context.Context, t *task) {
 		s.mu.Lock()
 		delete(s.running, t.name)
 		s.mu.Unlock()
+		s.wakeUp() // its next run is due again: an interval after this start, or at once if requested
 	}()
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
