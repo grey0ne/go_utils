@@ -4,7 +4,8 @@ How the projects built on go_utils are made, and what to avoid: their pages (ser
 the rules hold for go_utils' own pages too — `adminx`, the shell, the combobox) and their tests.
 A rule is broken only when the task explicitly asks for it; then say so in the code next to it.
 
-- [Forms](#forms): no inline editing forms.
+- [Forms](#forms): no inline editing forms; a list's new and edit forms open in a dialog.
+- [Lists](#lists): a list that can grow past 20 rows is paged.
 - [Fakes of external services](#fakes-of-external-services): one fake per service, next to its
   client, on `fakex`.
 
@@ -28,7 +29,7 @@ Instead:
   explicit **Edit** button.
 - Edit opens the form in place of the values (htmx: `hx-get` of the form's partial,
   `hx-target` the block, `hx-swap="outerHTML"`), or on a page or in a dialog of its own when the
-  form is large. The form has **Save** and **Cancel**; Cancel brings the read-only block back
+  form is large (`httpx.Dialog`, below). The form has **Save** and **Cancel**; Cancel brings the read-only block back
   (`hx-get` of the view's partial) without saving.
 - Save answers with the read-only block and the saved notice. Other places on the page that show the
   same values are updated with it (htmx `hx-swap-oob`). A validation error answers with the form
@@ -45,6 +46,49 @@ anti-pattern.
 Not covered by this rule either: forms that are the page's purpose in another way (a sign-in, a
 search, a filter, a new record's form) and single controls that act at once (a toggle, a language
 switch, a delete button with a confirmation).
+
+### A list's forms open in a dialog
+
+A list of records (an administrator's reference list, a user's categories) is the same: rows to
+read, each with an **Edit** button, and one **Add** button above the list. Never an editing form in
+every row (the inline anti-pattern times the number of rows: the page is a wall of inputs, the
+saves of one row mix with another's errors), and never the new record's form always open below the
+list (it pushes the list down, and with a long list it is off the screen).
+
+Edit and Add open the form in a modal dialog over the list (`httpx.Dialog`, README "Dialog"): the
+list stays where it was, with its page, search and scroll. The form's URL is a page of its own
+too (`GET /things/new`, `GET /things/{id}/edit`): the same handler answers htmx with the dialog's
+content (`httpx.InDialog`) and anything else with the whole page, so a link opened in a new tab, a
+reload or a test work. Save answers with `httpx.DialogDone`: the list again (with its page and
+search: the form carries them, e.g. a hidden `back` checked by `httpx.LocalPath`), the dialog
+closed. A form too large for a dialog (many sections, a chart beside it) is a page of its own,
+opened by a plain link. A record's own page (a card) follows the rule above.
+
+## Lists
+
+### Page lists that can grow past 20 rows
+
+A list whose length the data decides — the records of a table, the operations of an account, the
+results of a search — is paged as soon as it may hold more than about **20** rows. Only lists bounded
+by design (the days of a week, the currencies of an account, a user's handful of settings) are shown
+whole. A list shown whole that grew to hundreds of rows is a bug: the page is slow to render and
+to read, and every row's icon or count is a query.
+
+How:
+- The database pages: `LIMIT`/`OFFSET` (or a keyset: `WHERE (sort key, id) > (…)` for long or
+  often-changing lists), always with a total order (the sort key and then the id). Never fetch all
+  rows to cut them in Go.
+- Pages of a reference list or a table: `?page=N` (from 1) and `<nav class="pager">` with
+  ← previous, "page N of M" and next → (the total from the same query: `count(*) OVER ()`). A feed
+  (newest first, read from the top): "Show more" (`<li class="more">`, htmx loads the next rows
+  after the last one: `hx-get` with the cursor, `hx-swap="outerHTML"` of the item) instead.
+- A list long enough to page is long enough to search: a filter `?q=` above it (a `.filters` form,
+  `hx-get` with `hx-trigger` on input with a delay), the page reset to the first when it changes,
+  both kept in the pager's links and in the forms that return to the list.
+- A page past the last one shows the last; an empty result says so (`.empty`), with the filter
+  that caused it.
+- The same for a JSON API and MCP tools: `limit`/`cursor`/`next_cursor` of `apix`, never an
+  unbounded list.
 
 ## Fakes of external services
 

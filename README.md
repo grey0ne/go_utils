@@ -35,7 +35,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `apix` | A project's operations described once (`Op[In, Out]`: name, kind, description, optional API route, `Do`) in a `Set` (`Authorize`, `Errors`): MCP tools through `mcpx`, the JSON API (`Register` on a ServeMux: input from path, query and body validated against the input's schema, `{"error", "message", "fields"}` errors, `Raw` routes for bytes) and its OpenAPI 3.1 description (`OpenAPI`, served at `/api/openapi.json`), all from the same Go types (`google/jsonschema-go`); `ParseTime`, `ParseDuration`, `Limit`; tests: `apix/apitest`. See "Operations" below. |
 | `tokenpage` | The tokens page of every project (personal access tokens of `apitoken` for MCP and the API): `Page{Name, MCPURL, APIURL, Intro, Caller, Render, Extra, Base, Path, Lang, T, Date}`, `Routes(mux, "/tokens", requireUser)` (`Path`: the page in the request's language on a site with the language in the path — `i18n.FromContext(r.Context()).Path`; `ShowStatus` for a form of the project's own in `Extra`) — the list, a token created and shown once with the `claude mcp add` command, revoke; drawn in the project's layout with the service design system's components; texts in ru, en, es, kk (another language: English); revoking asks through `hx-confirm` (htmx, or `shell.js` without it). |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner; `Set`: an `apix.Set`'s operations as the tools); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too; tests: `mcpx/mcptest`. Its dependency: the MCP SDK. |
-| `httpx` | `CSP`: the Content-Security-Policy of every project's pages — one strict base (own scripts, styles, connections and fonts, images of its own and `data:`, no framing, no plugins, forms to itself, no `<base>`) and the project's additions per directive (`Script`, `Style`, `Img`, `Connect`, `Font`, `Media`, `Worker`, `Frame`, `FrameAncestors`, `FormAction`; `'none'` closes a directive, `Frameable` leaves `frame-ancestors` out), merged with the counters' (`counters.Config.CSP()`) by `With`, `String()` for the header; `SecurityHeaders` (with `SENTRY_DSN` the CSP reports its violations to the service's Sentry project: `report-uri`/`report-to` of `CSPReportURL`, the security endpoint of the DSN with the environment and the release — a page that sets its CSP itself uses `SetCSP(h, csp)`), `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`, `WriteJSON` / `JSONError` (`{"error", "message"}`: the answers of APIs to apps); `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below), whose icons are embedded here (`assets/projects/<host>.svg`, a new project adds its favicon there; `ProjectIcon(host)`, `default.svg` otherwise) and served from the page's own origin, so `img-src 'self'` shows them; `ShellRoutes(mux)` mounts shell.css, shell.js and the icons (`ProjectIconsPrefix`). |
+| `httpx` | `CSP`: the Content-Security-Policy of every project's pages — one strict base (own scripts, styles, connections and fonts, images of its own and `data:`, no framing, no plugins, forms to itself, no `<base>`) and the project's additions per directive (`Script`, `Style`, `Img`, `Connect`, `Font`, `Media`, `Worker`, `Frame`, `FrameAncestors`, `FormAction`; `'none'` closes a directive, `Frameable` leaves `frame-ancestors` out), merged with the counters' (`counters.Config.CSP()`) by `With`, `String()` for the header; `SecurityHeaders` (with `SENTRY_DSN` the CSP reports its violations to the service's Sentry project: `report-uri`/`report-to` of `CSPReportURL`, the security endpoint of the DSN with the environment and the release — a page that sets its CSP itself uses `SetCSP(h, csp)`), `LogRequests`, `Recover`, `ValidUTF8` (400 for a path or query that is not UTF-8: such bytes never reach the handlers and Postgres), `Chain`, `Serve` (graceful), `LocalPath` (no open redirect), `ClientIP`, `IsHTMX`, `WantsHTML`, `WriteJSON` / `JSONError` (`{"error", "message"}`: the answers of APIs to apps); `ErrorPages`: the project's error page for every plain-text error, `HTMXErrors` / `HTMXErrorText`: errors of htmx requests shown to the user (see below); `Combobox` (the script `combobox.js`) / `OptionsQuery` / `WriteOptions`: a field whose options the server finds as the user types (see below); `Dialog` (the script `dialog.js`) / `InDialog` / `DialogDone`: a form in a modal dialog over the page, the same URL a page of its own without htmx (see below); `ShellCSS` / `ShellJS`: the navigation shell of the projects' pages, `Project` / `ParseProjects`: its "all projects" dialog (see below), whose icons are embedded here (`assets/projects/<host>.svg`, a new project adds its favicon there; `ProjectIcon(host)`, `default.svg` otherwise) and served from the page's own origin, so `img-src 'self'` shows them; `ShellRoutes(mux)` mounts shell.css, shell.js and the icons (`ProjectIconsPrefix`). |
 | `design_systems` | The looks of the pages (see `design_systems/README.md`): package `designsystem` — a `System` of stylesheets served as one versioned bundle at `/static/ds/<name>/<name>.css` with its files (a gallery, fonts), `Tags()` for `<head>`, the `Contract` (the tokens go_utils' shell, adminx and the combobox read: `--bg` `--surface` `--text` `--muted` `--border` `--accent` `--accent-text` `--danger` `--success`) and `Check` (every system's test); shared systems in its subdirectories — `service` (money, mail, metrics, todo, feedback: tokens light and dark, base, components, `gallery.html`, `CheckBrand` for a project's `--brand`). A project with a look of its own builds its `System` the same way. |
 
 How the projects are made — their pages (forms and the like) and the fakes of external services in their tests: [BEST_PRACTICES.md](BEST_PRACTICES.md).
@@ -472,6 +472,34 @@ request is aborted). Arrows and Enter or the mouse choose: the hidden input gets
 leaving the field restores the chosen label; leaving it empty chooses `""`. Style hooks: the root gets
 `is-loading` during a request, the active option `aria-selected="true"`, its hint is a `<small>`, the
 "nothing found" line has the class `combobox-empty`. Labels are inserted as text, never HTML.
+
+## Dialog: a form over the page
+
+A new record's form or an edit opens in a modal dialog over the list it belongs to (BEST_PRACTICES:
+Forms), never as a form always open below the list or inline in its rows. `httpx.Dialog` serves the
+script (no texts of its own), the service design system styles `.dialog`; one empty dialog in the
+layout, the openers load into it with htmx:
+
+```go
+mux.Handle("GET /static/dialog.js", httpx.Dialog)
+```
+```html
+<script src="/static/dialog.js" defer></script>   <!-- after htmx -->
+<dialog id="dialog" class="dialog" data-dialog aria-labelledby="dialog-title"></dialog>
+
+<a class="button" href="/things/1/edit" hx-get="/things/1/edit" hx-target="#dialog">Edit</a>
+```
+
+The same route answers both: the dialog's content to htmx (`httpx.InDialog(r)`: HX-Target
+`dialog`), the whole page with the same form otherwise (a link opened in a new tab, a reload). The
+content is a `<header class="dialog-head">` (the title `#dialog-title`, a `data-dialog-close`
+button) and the form, which posts back into the dialog (`hx-post` = its `action`,
+`hx-target="#dialog"`; `enctype="multipart/form-data"` is kept). A validation error answers with
+the content again (status 422 needs `responseHandling` that swaps it, or answer 200); success with
+`httpx.DialogDone(w, r, to)`: htmx loads `to` into the body (HX-Location) and the dialog closes
+with the old page, a plain request gets 303. `to` is a path of the site, its query URL-encoded
+(a header carries it). Escape, `[data-dialog-close]` and a click on the backdrop (only while nothing
+was typed) close the dialog; it opens with the `[autofocus]` field or the form's first one.
 
 ## Navigation shell: a sidebar, a burger on phones
 

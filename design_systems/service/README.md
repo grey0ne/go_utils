@@ -32,7 +32,7 @@ func TestBrand(t *testing.T) { // with a --brand of its own: it reads on the sur
 | accent | `--accent` (= `--brand`, `--brand-dark` in dark; the service blue by default), `--accent-text` (= `--brand-text`, `--brand-dark-text`), `--accent-soft` |
 | statuses | `--success` `--warning` `--danger` `--info` and their `-soft` backgrounds; `--danger-text` (on `--danger`); `--positive` / `--negative` (signs of amounts) |
 | data | `--series-1` … `--series-8` (a validated categorical palette: use in this order), `--grid` (chart lines) |
-| shape | `--radius-sm` (6px: controls), `--radius` (10px: cards), `--radius-lg`, `--radius-pill`, `--shadow`, `--shadow-pop` (toasts, popovers) |
+| shape | `--radius-sm` (6px: controls), `--radius` (10px: cards), `--radius-lg`, `--radius-pill`, `--shadow`, `--shadow-pop` (toasts, popovers, dialogs), `--backdrop` (the page under a modal dialog) |
 | space | `--space-1` 4px · `-2` 8 · `-3` 12 · `-4` 16 · `-5` 24 · `-6` 32 · `-8` 48 |
 | type | `--font-body`, `--font-mono`, `--text-xs` `-sm` `-md` (15px, the body) `-lg` `-xl` (h1) `-2xl` (hero), `--leading` |
 | layout | `--page-width` (980px), `--page-narrow` (680px), `--control-height`, `--focus-ring` |
@@ -52,7 +52,8 @@ Text pairs are WCAG AA (4.5:1) in both themes: `service_test.go` checks them, `C
 | tables | `<div class="table-wrap"><table class="table">` (numbers: `<td class="num">`) |
 | labels | `<span class="badge">` (+ `.accent` `.success` `.warning` `.danger`) |
 | messages | `<div class="notice">` (+ `.success` `.warning` `.danger`), `<p class="empty">` (nothing to show) |
-| in-page navigation | `<nav class="tabs"><a aria-current="page">…` · `<nav class="pager">` |
+| in-page navigation | `<nav class="tabs"><a aria-current="page">…` · `<nav class="pager">` (← previous, `<span class="muted">` page N of M, next →) |
+| dialog | go_utils `httpx.Dialog`: `<dialog class="dialog" data-dialog>` (`.wide` for a wide form) › `<header class="dialog-head"><h2>…</h2><button class="dialog-close">×</button></header>` and the `.form`, its `.form-actions` at the bottom |
 | shell parts | `.logo` (the brand's svg), `.shell-count` (hidden when empty), `.langs` (the language switch in `.shell-foot`) |
 | agents | the tokens page: `<section class="card token-new">` (the new token, shown once), `<ul class="tokens"><li>… <form><button class="link danger">` |
 | htmx | `.htmx-indicator`, the error toast `#htmx-error.htmx-error` (go_utils `httpx.HTMXErrors`) |

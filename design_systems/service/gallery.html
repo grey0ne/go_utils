@@ -113,7 +113,18 @@
     <tr><td class="nowrap">Dec 12</td><td>Salary</td><td class="num positive">+3 100.00</td></tr>
   </tbody>
 </table></div>
-<nav class="pager"><a href="#">← Newer</a><a href="#">Older →</a></nav>
+<nav class="pager"><a href="#">← Newer</a><span class="muted">Page 2 of 5</span><a href="#">Older →</a></nav>
+<h3>Dialog</h3>
+<p class="hint">A form over the page (go_utils <code>httpx.Dialog</code>: a <code>&lt;dialog&gt;</code> opened modally over a dimmed page); here its box in place.</p>
+<div class="dialog" role="dialog" aria-labelledby="gallery-dialog-title">
+  <header class="dialog-head"><h2 id="gallery-dialog-title">Edit the merchant</h2>
+    <button type="button" class="dialog-close" aria-label="Close">×</button></header>
+  <form class="form">
+    <label class="field"><span>Name</span><input name="name" value="Coffee shop"></label>
+    <label class="field"><span>Patterns</span><textarea rows="3">COFFEE</textarea><span class="hint">One per line.</span></label>
+    <div class="form-actions"><button type="button" class="button primary">Save</button><button type="button" class="button">Cancel</button></div>
+  </form>
+</div>
 
 <h2 id="messages">Messages</h2>
 <div class="notice"><strong>Info.</strong> The import runs in the background.</div>
