@@ -25,6 +25,9 @@
 // Keys (keys.go): a node names what it holds (Announce, Withdraw) on every connection, and any
 // instance of the project reaches the holder of a key through the balancer (Forwarder).
 //
+// The accepting side (hub.go): a service that plays the balancer's role for nodes of its own (a
+// worker, a machine with a model server) accepts them with a Hub; the nodes run the same Serve.
+//
 // httpx.Serve uses it when NODE_URL is set.
 package nodex
 

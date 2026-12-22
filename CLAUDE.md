@@ -31,7 +31,9 @@ Rules:
   node (NODE_URL), over the node connection (`nodex.HandleBus`). `nodex` (a service as a node
   of the balancer, used by `httpx.Serve` with NODE_URL) is standard library only: keep it so
   (HTTP/2 through `http.Server.Protocols`, no x/net). Its protocol is deploy's
-  `proxy/NODES.md`: change both sides together.
+  `proxy/NODES.md`: change both sides together. `nodex.Hub` is that protocol's accepting side for a service with nodes
+  of its own (the balancer's role): a project never accepts nodes with its own upgrade, control stream
+  or channel, it uses `Hub` and keeps only its records and its routing.
 - Browser subscriptions (`busx.AuthHandler`, `busx/bus.js`) follow the balancer's browser bus
   (deploy's proxy): frames, error and close codes, the channel name rule (`ValidChannel`, the same
   regexp in bus.js) change on both sides together. `bus.js` stays a plain script (no build, no
