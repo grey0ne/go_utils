@@ -86,6 +86,8 @@ Rules:
   and the fakes of external services in their tests — read it before building or changing a page or a
   test against an outside service, add a rule there when one is decided (e.g. no inline editing forms
   unless explicitly asked; one fake per service, next to its client, on `fakex`).
+- Telegram's Bot API goes through `telegram` (its fake `telegram/telegramtest`), never a project-local client;
+  a method a project needs is added there (with the fake's side), the project keeps only its bot and formatting.
 - `fakex` (fakes of external services for the projects' tests and dev containers) is standard library
   only and never imported by a service's own code; what several fakes need (OAuth, the journal,
   failures) is added there, never copied between projects.
