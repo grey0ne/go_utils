@@ -17,6 +17,15 @@ import (
 // tab, a reload): InDialog tells the two apart, DialogDone ends a successful submission.
 var Dialog = asset("dialog.js", "text/javascript; charset=utf-8")
 
+// Confirm serves the script of the pages' confirmation: a modal dialog in place of the browser's
+// confirm() for forms with data-confirm (and adminx's data-adminx-confirm) and htmx's hx-confirm;
+// mounted by ShellRoutes, loaded by every page (the markup is described in the script and in the
+// README, Confirm). Loaded twice it listens once.
+//
+//	<script src="/static/confirm.js" defer></script>
+//	<form method="post" action="/things/1/delete" data-confirm="Delete the thing?">…
+var Confirm = asset("confirm.js", "text/javascript; charset=utf-8")
+
 // DialogID is the id of the page's dialog element: the htmx target of its openers and forms.
 const DialogID = "dialog"
 

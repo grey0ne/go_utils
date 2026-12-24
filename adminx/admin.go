@@ -34,7 +34,7 @@ import (
 	"github.com/grey0ne/go_utils/httpx"
 )
 
-//go:embed templates/*.html assets/admin.css assets/admin.js
+//go:embed templates/*.html assets/admin.css
 var files embed.FS
 
 // cellData is what a cell of the list gets: the cell, its column and the row's link, the list's URL.
@@ -236,7 +236,9 @@ func (a *Admin) Handler() http.Handler {
 	mux.HandleFunc("POST "+b, h((*req).handleIndexAction))
 	mux.HandleFunc("POST "+b+"/{$}", h((*req).handleIndexAction))
 	mux.Handle("GET "+b+"/admin.css", asset("assets/admin.css", "text/css; charset=utf-8"))
-	mux.Handle("GET "+b+"/admin.js", asset("assets/admin.js", "text/javascript; charset=utf-8"))
+	// The confirmation of the deletions and the actions (data-adminx-confirm): httpx.Confirm's modal
+	// dialog, the same script a page of the project may load too (it listens once).
+	mux.Handle("GET "+b+"/admin.js", httpx.Confirm)
 	mux.Handle("GET "+b+"/combobox.js", httpx.Combobox)
 	mux.HandleFunc("GET "+b+"/{table}/{$}", h((*req).handleList))
 	mux.HandleFunc("GET "+b+"/{table}/options", h((*req).handleOptions))

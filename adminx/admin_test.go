@@ -158,6 +158,12 @@ func TestIndexAndList(t *testing.T) {
 	f.exec(`INSERT INTO items (owner_id, title, kind, shown, picture) SELECT 1 + i % 2, 'вещь ' || i, CASE WHEN i % 3 = 0 THEN 'b' ELSE 'a' END, i % 5 = 0, 'pics/' || i || '.png'
 		FROM generate_series(1, 60) i`)
 
+	// The confirmation script is httpx.Confirm's modal dialog.
+	resp, script := f.do("GET", "/admin/admin.js", nil)
+	if resp.StatusCode != 200 || !strings.Contains(script, "window.greyConfirm") || strings.Contains(script, "window.confirm(") {
+		t.Errorf("admin.js: %d", resp.StatusCode)
+	}
+
 	_, body := f.do("GET", "/admin", nil)
 	has(t, body, "<title>Администрирование</title>", `href="/admin/owners/"`, "Владельцы", `<span class="adminx-muted">2</span>`, "Вещи", "60", `href="/admin/report"`)
 

@@ -59,3 +59,16 @@ func TestDialogDone(t *testing.T) {
 		t.Fatalf("dialog: %d %v %+v", rec.Code, rec.Header(), loc)
 	}
 }
+
+func TestConfirmScript(t *testing.T) {
+	mux := http.NewServeMux()
+	ShellRoutes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/static/confirm.js", nil))
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") ||
+		!strings.Contains(body, "if (window.greyConfirm) return;") || !strings.Contains(body, "htmx:confirm") ||
+		!strings.Contains(body, `"data-adminx-confirm"`) || strings.Contains(body, "window.confirm(") {
+		t.Fatalf("script: %d %v", rec.Code, rec.Header())
+	}
+}

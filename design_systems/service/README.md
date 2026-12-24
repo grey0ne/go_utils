@@ -53,6 +53,7 @@ Text pairs are WCAG AA (4.5:1) in both themes: `service_test.go` checks them, `C
 | labels | `<span class="badge">` (+ `.accent` `.success` `.warning` `.danger`) |
 | messages | `<div class="notice">` (+ `.success` `.warning` `.danger`), `<p class="empty">` (nothing to show) |
 | in-page navigation | `<nav class="tabs"><a aria-current="page">…` · `<nav class="pager">` (← previous, `<span class="muted">` page N of M, next →) |
+| confirmation | go_utils `httpx.Confirm` (`confirm.js` builds it): `<dialog class="dialog confirm-dialog">` › `<p class="confirm-message">` and `.form-actions` (the confirm button `.button.primary`, `.danger.primary` for a dangerous one; "cancel" `.button`) |
 | dialog | go_utils `httpx.Dialog`: `<dialog class="dialog" data-dialog>` (`.wide` for a wide form) › `<header class="dialog-head"><h2>…</h2><button class="dialog-close">×</button></header>` and the `.form`, its `.form-actions` at the bottom |
 | shell parts | `.logo` (the brand's svg), `.shell-count` (hidden when empty), `.langs` (the language switch in `.shell-foot`) |
 | agents | the tokens page: `<section class="card token-new">` (the new token, shown once), `<ul class="tokens"><li>… <form><button class="link danger">` |

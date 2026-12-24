@@ -47,6 +47,16 @@ Not covered by this rule either: forms that are the page's purpose in another wa
 search, a filter, a new record's form) and single controls that act at once (a toggle, a language
 switch, a delete button with a confirmation).
 
+### Questions before an action ask in a dialog
+
+An action that asks first (a deletion, a new token that revokes the old one, anything
+irreversible) asks in the modal confirmation of the design system: `data-confirm` on the form or
+`hx-confirm` on the htmx element, with go_utils `httpx.Confirm` (`/static/confirm.js`) on every
+page. Never the browser's `confirm()` and never a project's own listener for it: the browser's
+dialog cannot be styled, and a listener added by a script in the page's body is added again by
+every htmx navigation (`hx-boost` runs the swapped body's scripts), so one click asks again and
+again.
+
 ### A list's forms open in a dialog
 
 A list of records (an administrator's reference list, a user's categories) is the same: rows to

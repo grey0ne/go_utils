@@ -120,6 +120,9 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
   background: none; color: var(--muted); font-size: var(--text-xl); line-height: 1; cursor: pointer; }
 .dialog-close:hover { background: var(--surface-sunken); color: var(--text); }
 .dialog .form-actions { margin-top: var(--space-4); }
+/* the confirmation (go_utils httpx.Confirm, built by confirm.js): a question and its two buttons */
+.confirm-dialog { width: min(28rem, calc(100vw - 2 * var(--space-4))); }
+.confirm-message { margin: 0; white-space: pre-line; }
 
 /* ---- the shell's own parts the pages give (go_utils httpx shell.css draws the rest) ---- */
 .logo { width: 1.5rem; height: 1.5rem; color: var(--accent); flex: none; }
