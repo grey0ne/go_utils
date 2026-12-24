@@ -88,6 +88,7 @@
     if (!msg || form.matches("[hx-post], [hx-get], [hx-put], [hx-patch], [hx-delete]")) return;
     var boost = form.closest("[hx-boost]");
     if (window.htmx && boost && boost.getAttribute("hx-boost") === "true") return; // htmx asks
+    if (window.greyConfirm) return; // httpx.Confirm (confirm.js) asks in its dialog
     if (!window.confirm(msg)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 

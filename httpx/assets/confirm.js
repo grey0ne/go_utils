@@ -7,7 +7,9 @@
 //     <button class="button danger">Delete</button></form>
 //   <button hx-delete="/things/1" hx-confirm="Delete the thing?">Delete</button>
 //
-// A form with data-confirm (or adminx's data-adminx-confirm) is sent only after "confirm"; the
+// A form with data-confirm (or adminx's data-adminx-confirm, or an hx-confirm htmx does not send:
+// no hx-boost, no hx-post — go_utils' shared forms such as tokenpage's revoke on a page without
+// htmx) is sent only after "confirm"; the
 // submission then goes on as it would have (htmx, a boosted form, a plain post) with the same
 // submit button. htmx's hx-confirm asks the same way. The confirm button is .danger when the
 // element, its submit button or the form's first button is .danger, or with data-confirm-danger;
@@ -87,7 +89,19 @@
 
   window.greyConfirm = ask;
 
-  var ATTRS = ["data-confirm", "data-adminx-confirm"];
+  var ATTRS = ["data-confirm", "data-adminx-confirm", "hx-confirm"];
+
+  // The question of a submitted form: its data-confirm, or an hx-confirm only where htmx does not
+  // send the form (htmx asks those itself, through htmx:confirm below).
+  function question(form) {
+    var m = attr(form, ATTRS[0]) || attr(form, ATTRS[1]);
+    if (m) return m;
+    m = attr(form, ATTRS[2]);
+    if (!m || form.matches("[hx-post], [hx-get], [hx-put], [hx-patch], [hx-delete]")) return "";
+    var boost = form.closest("[hx-boost]");
+    if (window.htmx && boost && boost.getAttribute("hx-boost") === "true") return "";
+    return m;
+  }
 
   // Forms: caught on the way down, before htmx and the page's own listeners; sent again after
   // "confirm" with the question's attributes taken off for that moment, so an older listener of
@@ -95,7 +109,7 @@
   document.addEventListener("submit", function (e) {
     var form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
-    var message = attr(form, ATTRS[0]) || attr(form, ATTRS[1]);
+    var message = question(form);
     if (!message) return;
     if (form.__greyConfirmed) {
       form.__greyConfirmed = false;

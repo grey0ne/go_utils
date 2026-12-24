@@ -68,7 +68,7 @@ func TestConfirmScript(t *testing.T) {
 	body := rec.Body.String()
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript") ||
 		!strings.Contains(body, "if (window.greyConfirm) return;") || !strings.Contains(body, "htmx:confirm") ||
-		!strings.Contains(body, `"data-adminx-confirm"`) || strings.Contains(body, "window.confirm(") {
+		!strings.Contains(body, `"data-adminx-confirm"`) || !strings.Contains(body, `"hx-confirm"`) || strings.Contains(body, "window.confirm(") {
 		t.Fatalf("script: %d %v", rec.Code, rec.Header())
 	}
 }

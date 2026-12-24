@@ -493,7 +493,9 @@ script as its `admin.js`; loaded twice (htmx runs a swapped page's scripts again
 ```
 
 The form is sent after "confirm" as it would have been (htmx, a boosted form, a plain post, the
-same submit button). The confirm button is `.danger` when the element, its submit button or the
+same submit button). An `hx-confirm` on a form htmx does not send (no `hx-boost`, no `hx-post`:
+tokenpage's revoke on a page without htmx) asks in the dialog too; shell.js asks it with
+`confirm()` only on a page without confirm.js. The confirm button is `.danger` when the element, its submit button or the
 form's first button is (or with `data-confirm-danger`), and a dangerous question focuses "cancel".
 The buttons' texts: `data-confirm-ok` / `data-confirm-cancel`, else by the page's `lang` (ru, en,
 kk). Escape, "cancel" and the backdrop decline. A script asks with `window.greyConfirm(message,
