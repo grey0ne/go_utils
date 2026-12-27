@@ -8,6 +8,7 @@ A rule is broken only when the task explicitly asks for it; then say so in the c
 - [Lists](#lists): a list that can grow past 20 rows is paged.
 - [Fakes of external services](#fakes-of-external-services): one fake per service, next to its
   client, on `fakex`.
+- [Access](#access): a section the user may not use answers 403 with the reason, never 404.
 
 ## Forms
 
@@ -99,6 +100,30 @@ How:
   that caused it.
 - The same for a JSON API and MCP tools: `limit`/`cursor`/`next_cursor` of `apix`, never an
   unbounded list.
+
+## Access
+
+### A section a user may not use answers 403, not 404
+
+A signed-in user who opens a section their role does not allow (the administration, a
+moderator's page, a feature of an organization's owners) gets **403** with the reason, never a
+404. A 404 looks like a missing page or a broken deploy: the user cannot tell "no rights" from
+"no such page", and nobody knows to ask for the rights (a new page of the administration was
+taken for an undeployed one this way).
+
+- The error page says whose section it is and how to get in: "This section is for the
+  administrators of Feedback only. An administrator grants the rights." (a catalog key,
+  in the page's language), through the project's error page (`httpx.ErrorPages`).
+- The same for every method: a POST of a user without the role is a 403 too.
+- An anonymous visitor is sent to sign in (GET) and comes back after it; the role is checked then.
+- The link to the section is shown only to those who may use it: the 403 is for a link
+  shared or typed, not for the navigation.
+- Not for **records**: another user's dialog, task or private project (a path with an id or a
+  slug) stays a 404, the same as one that does not exist, so that the answer never tells
+  whether a record exists. 403 is for sections whose existence is no secret (`/admin/…`, a
+  feature's pages), 404 for things that are someone else's.
+- The JSON API and MCP: `apix.Forbidden` (403, `{"error":"forbidden","message":…}`) for an
+  operation of a role, `ErrNotFound` for another's record.
 
 ## Fakes of external services
 
