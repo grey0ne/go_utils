@@ -34,6 +34,7 @@ go get github.com/grey0ne/go_utils@v0.1.0
 | `appauth` | The sign-in of a project's own native app (iOS): `New(pool, Options{Prefix, Scheme})` over apitoken's device tokens. `Connect(w, r, owner)` on the project's page `/app/connect?challenge=<S256>&device=<name>` (behind its own session: the user signs in as on any page, no consent screen) stores a one-time code and redirects to `<Scheme>://auth?code=…`; `TokenHandler(user)` exchanges `{code, verifier}` (once, PKCE S256, 5 min) for `{token, user}`; `Require` (bearer → `apitoken.OwnerFrom`, JSON 401), `LogoutHandler`, `Devices()` (List/Revoke for the user's page), `DeleteExpiredCodes` (a cleanup task). Tables `device_tokens`, `app_codes` of the project (schema in the package doc). |
 | `blobx` | The files of a service in a bucket of S3 (DigitalOcean Spaces in production, the deploy module's shared MinIO in dev): `Store` — `Put(ctx, key, r, size, PutOptions{ContentType, CacheControl, ContentDisposition})` (size -1: a stream, uploaded in parts of `PartSize`), `Get` (an `Object`: `io.ReadSeekCloser` + `Info()`, so `http.ServeContent` answers ranges), `Stat`, `Delete` (a missing object is no error), `List(prefix)`; `ErrNotFound`, `Exists`. `ConfigFromEnv(bucketVar)` for a private bucket: the bucket variable (`S3_MEDIA_BUCKET`, `S3_PRIVATE_BUCKET`…) the deploy module sets from `deploy.json` `s3` (`"buckets": ["media"]`: `S3_MEDIA_BUCKET=<project>-media`), `S3_ENDPOINT_URL` (default `DefaultEndpoint`, Spaces ams3; dev: the deploy module's MinIO), the keys `S3_ACCESS_KEY_ID`, `S3_SECRET_KEY` (env.prod's only S3 lines, written by `pc spaces`), `S3_REGION` (default us-east-1), `S3_CREATE_BUCKET` (dev); `PublicConfigFromEnv(bucketVar)`: the same with `PublicACL` (public-read) on every Put, for a bucket whose objects browsers read at its URL — which bucket is public is the code's choice, never an env file's; `Open(ctx, cfg)` → `*S3` (path-style requests, `Presigner.PresignGet(key, ttl, PresignOptions)`: a URL reading the object without credentials, with the answer's Content-Disposition/Type), `NewMemory()` for the tests (`Keys(prefix)`, `Data(key)`, presigned URLs `https://blobx.memory/…`). `Attachment(name)`: the Content-Disposition of a download (RFC 6266). Its tests run against MinIO with `TEST_S3_ENDPOINT_URL`. |
 | `imagex` | Uploaded images, decoded safely, and their previews: `Decode(ctx, data, Limits{MaxBytes, MaxPixels, Formats})` — JPEG, PNG, GIF, WebP (`ErrType`, `ErrInvalid`, `ErrTooLarge`: the size checked from the header before decoding, default `DefaultMaxPixels`), at most `Concurrency` decoded at once, turned upright by the EXIF orientation; `Image{Image, Format, Width, Height, Meta}` with `JPEG(side, quality)` and `Previews(sides, quality)` (re-encoded JPEG: no metadata, never the position or the camera of the original); `Probe` (the header only), `Fit`, `Flatten`, `Orient`, `EncodeJPEG`; `ReadMeta(data)` — the EXIF of a JPEG, PNG or WebP: `Meta{Orientation, TakenAt, TakenZone, Make, Model, Lens, Software, FNumber, ExposureTime, ISO, FocalLength, GPS{Lat, Lon, Altitude}}` (JSON tags for a project's `jsonb`), `Camera()`. Another format (AVIF) is the project's, encoded from `Fit(img.Image, side)`. |
+| `feedbackx` | A service's users write to the team: the dialog of one field (`Widget`: the shell's button, `GET`/`POST /feedback`), the client of the feedback service's API (`Client.Send` with the user's Grey ID `sub`, the integration's `FEEDBACK_TOKEN`); its fake `feedbackx/feedbacktest`. See "Feedback" below. |
 | `apix` | A project's operations described once (`Op[In, Out]`: name, kind, description, optional API route, `Do`) in a `Set` (`Authorize`, `Errors`): MCP tools through `mcpx`, the JSON API (`Register` on a ServeMux: input from path, query and body validated against the input's schema, `{"error", "message", "fields"}` errors, `Raw` routes for bytes) and its OpenAPI 3.1 description (`OpenAPI`, served at `/api/openapi.json`), all from the same Go types (`google/jsonschema-go`); `ParseTime`, `ParseDuration`, `Limit`; tests: `apix/apitest`. See "Operations" below. |
 | `tokenpage` | The tokens page of every project (personal access tokens of `apitoken` for MCP and the API): `Page{Name, MCPURL, APIURL, Intro, Caller, Render, Extra, Base, Path, Lang, T, Date}`, `Routes(mux, "/tokens", requireUser)` (`Path`: the page in the request's language on a site with the language in the path — `i18n.FromContext(r.Context()).Path`; `ShowStatus` for a form of the project's own in `Extra`) — the list, a token created and shown once with the `claude mcp add` command, revoke; drawn in the project's layout with the service design system's components; texts in ru, en, es, kk (another language: English); revoking asks through `hx-confirm` (htmx, or `shell.js` without it). |
 | `mcpx` | The MCP endpoint: `Handler` (Streamable HTTP, stateless, bearer token of `apitoken`, a server per request with the tools bound to the token's owner; `Set`: an `apix.Set`'s operations as the tools); its requests have no server read/write deadlines (a `subscriptions/listen` stream lasts as long as the client listens, `httpx.Serve`'s 30 s would cut it), annotations `ReadOnly` / `Change` / `Add` / `Destructive`, `ClaudeCommand` for the tokens page; `ScopedTools` instead of `Tools` gets the token's scope too; tests: `mcpx/mcptest`. Its dependency: the MCP SDK. |
@@ -530,6 +531,39 @@ the content again (status 422 needs `responseHandling` that swaps it, or answer 
 with the old page, a plain request gets 303. `to` is a path of the site, its query URL-encoded
 (a header carries it). Escape, `[data-dialog-close]` and a click on the backdrop (only while nothing
 was typed) close the dialog; it opens with the `[autofocus]` field or the form's first one.
+
+## Feedback: a message to the team from any service (`feedbackx`)
+
+A signed-in user of a service writes to the team in a dialog of the service's pages; the service's
+backend sends it with the user's Grey ID identity (`sub`, email, name) to the feedback service's API
+(`POST https://feedback.grey.one/api/messages`), and the user sees it, its status and the team's
+answers on the feedback service's "my messages" page after signing in there with the same Grey ID.
+The service authenticates with the key of its integration: an administrator of the feedback service
+creates it at `/admin/integrations` (it names the project the messages go to) and the service keeps
+it in env.prod as `FEEDBACK_TOKEN` (`FEEDBACK_URL` overrides `feedbackx.DefaultURL`). Without the key
+the widget is off: no button, the routes answer 404.
+
+```go
+fb := &feedbackx.Widget{Client: feedbackx.New(feedbackx.ConfigFromEnv()), Log: log,
+	User: func(r *http.Request) (feedbackx.User, bool) { // the session's user with a Grey ID account
+		u := userFrom(r.Context())
+		if u == nil || u.GreyIDSub == "" { return feedbackx.User{}, false }
+		return feedbackx.User{Sub: u.GreyIDSub, Email: u.Email, Name: u.Name}, true
+	},
+	Lang: func(r *http.Request) string { return i18n.FromContext(r.Context()).Lang() }}
+fb.Routes(mux)                 // GET and POST /feedback, behind the site's CSRF protection
+mux.Handle("GET /static/dialog.js", httpx.Dialog)
+```
+```html
+<div class="shell-head"><a class="shell-brand" href="/">…</a>{{.Feedback}}<!-- fb.Button(r) --> <button class="shell-apps-button" …>…</div>
+<dialog id="dialog" class="dialog" data-dialog aria-labelledby="dialog-title"></dialog>
+<script src="/static/dialog.js" defer></script>   <!-- after htmx -->
+```
+
+The form has one field (the message, at most `feedbackx.MaxText` characters) and sends the page it
+was opened on (htmx's `HX-Current-URL`) for the team; the answers (the form again with its error, or
+the thanks with the link to the user's messages) are 200, so no `responseHandling` is needed. Its
+texts are the package's (ru, en, es, kk). Tests use the fake of the API, `feedbackx/feedbacktest`.
 
 ## Navigation shell: a sidebar, a burger on phones
 

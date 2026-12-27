@@ -91,6 +91,9 @@ Rules:
   and the fakes of external services in their tests — read it before building or changing a page or a
   test against an outside service, add a rule there when one is decided (e.g. no inline editing forms
   unless explicitly asked; one fake per service, next to its client, on `fakex`).
+- A service's users write to the team only through `feedbackx` (the shell's button, the dialog, the
+  feedback service's API with the user's Grey ID `sub`; the key `FEEDBACK_TOKEN` of the service's
+  integration): never a form or a client of the feedback service of a project's own.
 - Telegram's Bot API goes through `telegram` (its fake `telegram/telegramtest`), never a project-local client;
   a method a project needs is added there (with the fake's side), the project keeps only its bot and formatting.
 - Requests to URLs that users or other servers give (`mcpx/mcpclient`: the MCP servers users connect and their

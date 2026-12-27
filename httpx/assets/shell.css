@@ -127,6 +127,15 @@
    </dialog>
    An icon that does not load becomes the name's first letter (shell.js). */
 .shell-head .shell-brand { margin-right: auto; }
+/* The feedback button (go_utils feedbackx.Widget.Button): in .shell-head, after the brand, before the
+   services button; the brand takes the free space so the buttons stay together on the right. */
+.shell-head > .shell-brand { margin-right: auto; }
+.shell-feedback-button {
+  display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; flex: none;
+  border: 0; border-radius: 8px; background: none; color: var(--_muted); cursor: pointer;
+}
+.shell-feedback-button:hover { background: var(--_hover); color: var(--_text); }
+
 .shell-apps-button {
   display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; flex: none;
   border: 0; border-radius: 8px; background: none; color: var(--_muted); cursor: pointer;
