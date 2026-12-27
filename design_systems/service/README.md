@@ -98,14 +98,26 @@ The system took the common parts of their stylesheets; moving a project is renam
 
   | Link | Symbol | | Link | Symbol |
   |---|---|---|---|---|
-  | home, overview | `⌂` | | search | `⌕` |
-  | a list (projects, tasks, documents) | `▤` | | a calendar, events | `▦` |
-  | mail, messages | `✉︎` | | history, recent | `◷` |
-  | charts, dashboards | `◔` | | checks, alerts | `⚑` |
-  | settings | `⚙︎` | | access for agents, tokens | `⚿` |
-  | the administration | `⛭` | | users, members | `☺` |
-  | money, accounts | `¤` | | transfers, sync | `⇄` |
-  | a new item | `＋` | | files, photos | `▣` |
+  | home, overview | `⌂` | | access for agents, tokens | `⚿` |
+  | search | `⌕` | | the administration | `⛭` |
+  | a list (projects, tasks, mailboxes, applications) | `▤` | | users, members | `☺︎` |
+  | one of the user's things in a list (a roadmap, an organization) | `◇` | | the account, a profile | `◉` |
+  | done | `✓` | | domains | `◎` |
+  | a calendar, events | `▦` | | filters | `▽` |
+  | mail, messages, a chat | `✉︎` | | connected accounts, transfers, sync | `⇄` |
+  | history, recent | `◷` | | files, photos, a gallery | `▣` |
+  | charts, dashboards, a market | `◔` | | money, operations | `¤` |
+  | logs | `≣` | | real estate | `▥` |
+  | checks | `⚑` | | subscriptions, repeating | `↻` |
+  | alerts | `⚠︎` | | categories, tags | `◈` |
+  | sources, imports | `⇣` | | rates | `≈` |
+  | builds | `⚒︎` | | banks | `⊞` |
+  | machines, workers, nodes | `⎔` | | places, merchants | `⌖` |
+  | agents, bots | `⌬` | | ratings, top players | `★` |
+  | code | `⌨︎` | | about | `ⓘ` |
+  | git, GitHub | `⎇` | | phrases, quotes | `❝` |
+  | keys (of providers) | `⌥` | | a new item | `＋` |
+  | settings | `⚙︎` | |  |  |
 
   A link of no row above takes a symbol of its own of the same kind (geometric shapes, arrows,
   miscellaneous technical and symbols blocks), added here.
