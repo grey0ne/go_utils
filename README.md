@@ -566,8 +566,10 @@ data.Feedback = fb.Button(r)     // the page's data, for every page of the layou
 - The language is the request's go_utils `i18n` localizer (`Widget.Lang` overrides it; without one,
   Russian); the texts are the package's (ru, en, es, kk).
 - A site with language prefixes skips `feedbackx.Path` (`i18n.Prefixes.Skip`).
-- Tests: `feedbacktest.New().Start(t).Setenv(t)` points `FromEnv` at the fake (`FEEDBACK_URL`,
-  `FEEDBACK_TOKEN`) before the server is made; `Messages()` are what was sent.
+- Tests: the fake `feedbacktest.New().Start(t)` as the widget's client,
+  `w.Client = feedbackx.New(feedbackx.Config{URL: f.URL, Key: feedbacktest.Token})` (`Setenv(t)`
+  points `FromEnv` at it instead, only in a test that does not run in parallel: `t.Setenv`);
+  `Messages()` are what was sent.
 - The feedback service keeps the messages as requests of kind `feedback` of the integration's
   project: private, seen by their author and the team only.
 

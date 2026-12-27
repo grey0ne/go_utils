@@ -117,7 +117,8 @@ func (f *Fake) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // Setenv points ConfigFromEnv (feedbackx.FromEnv) at the fake for the test: FEEDBACK_URL and
-// FEEDBACK_TOKEN (Token).
+// FEEDBACK_TOKEN (Token). Only in a test that does not run in parallel (t.Setenv); a parallel one
+// sets the widget's Client to feedbackx.New(feedbackx.Config{URL: f.URL, Key: Token}).
 func (f *Fake) Setenv(t testing.TB) {
 	t.Helper()
 	t.Setenv("FEEDBACK_URL", f.URL)
