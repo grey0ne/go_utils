@@ -556,7 +556,7 @@ mux.Handle("GET /static/shell.js", httpx.ShellJS)
   <aside class="shell-nav" id="shell-nav" aria-label="Разделы">
     <div class="shell-head"><a class="shell-brand" href="/">Name</a>
       <button type="button" class="shell-close" data-shell-close aria-label="Закрыть меню">×</button></div>
-    <nav class="shell-links"><a href="/" aria-current="page">…</a> <span class="shell-section">…</span> …</nav>
+    <nav class="shell-links"><a href="/" aria-current="page"><span class="shell-icon" aria-hidden="true">⌂</span>…</a> <span class="shell-section">…</span> …</nav>
     <div class="shell-foot"><span class="shell-user">…</span> <form method="post" action="/logout">…</form></div>
   </aside>
   <div class="shell-backdrop" data-shell-close></div>
@@ -574,5 +574,7 @@ there with its icon). A project reads it with `httpx.ParseProjects(env.String("G
 `GREY_PROJECTS=-` (`httpx.NoProjects`) gives no button. Markup in `shell.css`.
 
 Colors come from the project's variables `--surface`, `--border`, `--text`, `--muted`, `--bg`, `--accent`
-(or `--shell-*` overrides); `--shell-width` sets the sidebar's width; `.shell-count` is a link's badge.
+(or `--shell-*` overrides); `--shell-width` sets the sidebar's width; `.shell-count` is a link's badge,
+`.shell-icon` its icon (a monochrome Unicode symbol before the text, the symbols in the service design
+system's rules), `.shell-section` a section's title (bold, in the colour of the text).
 

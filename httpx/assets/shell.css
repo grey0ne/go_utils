@@ -11,7 +11,8 @@
        <div class="shell-head"><a class="shell-brand" href="/">Name</a>
          <button type="button" class="shell-close" data-shell-close aria-label="Close menu">×</button></div>
        <div class="shell-extra">…a switch, a search…</div>              (optional)
-       <nav class="shell-links"><a href="/x" aria-current="page">X</a> <span class="shell-section">Admin</span> …</nav>
+       <nav class="shell-links"><a href="/x" aria-current="page"><span class="shell-icon" aria-hidden="true">⌂</span>X</a>
+         <span class="shell-section">Admin</span> …</nav>
        <div class="shell-foot"><span class="shell-user">Name</span> <form …><button class="link">Sign out</button></form></div>
      </aside>
      <div class="shell-backdrop" data-shell-close></div>
@@ -20,7 +21,10 @@
 
    Colors come from the page's variables: --surface, --border, --text, --muted, --bg, --accent
    (override with --shell-bg, --shell-border, --shell-text, --shell-muted, --shell-hover,
-   --shell-accent); --shell-width is the sidebar's width. A link's badge: <span class="shell-count">. */
+   --shell-accent); --shell-width is the sidebar's width. A link's badge: <span class="shell-count">.
+   A link's icon: <span class="shell-icon" aria-hidden="true"> first, one monochrome Unicode symbol in the
+   colour of the text (U+FE0E after one that has an emoji form: ⚙︎, ✉︎); a section's title:
+   <span class="shell-section">. */
 
 .shell {
   --_bg: var(--shell-bg, var(--surface, #fff));
@@ -52,13 +56,21 @@
 
 .shell-links { display: flex; flex-direction: column; gap: 0.1rem; }
 .shell-links a {
-  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  display: flex; align-items: center; gap: 0.6rem;
   padding: 0.45rem 0.6rem; border-radius: 6px; color: var(--_muted); text-decoration: none;
 }
 .shell-links a:hover { color: var(--_text); background: var(--_hover); text-decoration: none; }
 .shell-links a[aria-current="page"] { color: var(--_text); background: var(--_hover); font-weight: 600; box-shadow: inset 3px 0 0 var(--_accent); }
-.shell-section { margin: 0.75rem 0.6rem 0.2rem; color: var(--_muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
-.shell-count { min-width: 1.3em; padding: 0 0.35em; border-radius: 999px; background: var(--danger, #c23a2b); color: var(--_bg); font-size: 0.75rem; font-weight: 700; text-align: center; }
+.shell-icon {
+  flex: none; width: 1.25em; text-align: center; color: currentColor; font-size: 1.05em; line-height: 1;
+  font-variant-emoji: text;
+}
+.shell-section {
+  margin: 1.1rem 0.6rem 0.3rem; color: var(--_text); font-size: 0.875rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.05em;
+}
+.shell-links > .shell-section:first-child { margin-top: 0.25rem; }
+.shell-count { margin-left: auto; min-width: 1.3em; padding: 0 0.35em; border-radius: 999px; background: var(--danger, #c23a2b); color: var(--_bg); font-size: 0.75rem; font-weight: 700; text-align: center; }
 
 .shell-foot { margin-top: auto; display: grid; gap: 0.35rem; padding: 0.75rem 0.6rem 0; border-top: 1px solid var(--_border); font-size: 0.9rem; }
 .shell-foot form { margin: 0; }

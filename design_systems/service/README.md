@@ -55,7 +55,7 @@ Text pairs are WCAG AA (4.5:1) in both themes: `service_test.go` checks them, `C
 | in-page navigation | `<nav class="tabs"><a aria-current="page">…` · `<nav class="pager">` (← previous, `<span class="muted">` page N of M, next →) |
 | confirmation | go_utils `httpx.Confirm` (`confirm.js` builds it): `<dialog class="dialog confirm-dialog">` › `<p class="confirm-message">` and `.form-actions` (the confirm button `.button.primary`, `.danger.primary` for a dangerous one; "cancel" `.button`) |
 | dialog | go_utils `httpx.Dialog`: `<dialog class="dialog" data-dialog>` (`.wide` for a wide form) › `<header class="dialog-head"><h2>…</h2><button class="dialog-close">×</button></header>` and the `.form`, its `.form-actions` at the bottom |
-| shell parts | `.logo` (the brand's svg), `.shell-count` (hidden when empty), `.langs` (the language switch in `.shell-foot`) |
+| shell parts | `.logo` (the brand's svg), `.shell-icon` (a link's icon, see the rules), `.shell-section` (a section's title), `.shell-count` (hidden when empty), `.langs` (the language switch in `.shell-foot`) |
 | agents | the tokens page: `<section class="card token-new">` (the new token, shown once), `<ul class="tokens"><li>… <form><button class="link danger">` |
 | htmx | `.htmx-indicator`, the error toast `#htmx-error.htmx-error` (go_utils `httpx.HTMXErrors`) |
 
@@ -87,3 +87,25 @@ The system took the common parts of their stylesheets; moving a project is renam
   and its row above.
 - The project's stylesheet holds the brand and the project's own parts only.
 - Every page keeps one `<h1>`, the labels of its inputs, `aria-current` on the current tab or link.
+- The sidebar: its links grouped under sections (`<span class="shell-section">`, a short noun: «Аккаунт»,
+  «Администрирование»), the whole list short — a list of the user's things (projects, mailboxes,
+  dashboards) gets a page of its own and one link to it, not a link per thing. Every link of the
+  sidebar has an icon: `<a href="…"><span class="shell-icon" aria-hidden="true">⌂</span>Главная</a>`,
+  first, before the text. An icon is one Unicode symbol, monochrome, in the colour of the link's text
+  (it follows the hover and the current link): never an emoji, a picture or a colour of its own. A
+  symbol that also has an emoji form gets U+FE0E (VS15) after it (`⚙︎`, `✉︎`); `.shell-icon` asks for
+  the text form too. One meaning, one symbol in every project:
+
+  | Link | Symbol | | Link | Symbol |
+  |---|---|---|---|---|
+  | home, overview | `⌂` | | search | `⌕` |
+  | a list (projects, tasks, documents) | `▤` | | a calendar, events | `▦` |
+  | mail, messages | `✉︎` | | history, recent | `◷` |
+  | charts, dashboards | `◔` | | checks, alerts | `⚑` |
+  | settings | `⚙︎` | | access for agents, tokens | `⚿` |
+  | the administration | `⛭` | | users, members | `☺` |
+  | money, accounts | `¤` | | transfers, sync | `⇄` |
+  | a new item | `＋` | | files, photos | `▣` |
+
+  A link of no row above takes a symbol of its own of the same kind (geometric shapes, arrows,
+  miscellaneous technical and symbols blocks), added here.
