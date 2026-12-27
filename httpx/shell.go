@@ -11,7 +11,8 @@ import "net/http"
 //	<script src="/static/confirm.js" defer></script>
 var (
 	ShellCSS = asset("shell.css", "text/css; charset=utf-8")
-	ShellJS  = asset("shell.js", "text/javascript; charset=utf-8")
+	// ShellJS includes dialog.js (httpx.Dialog): every page of the shell has the modal dialog.
+	ShellJS = asset("shell.js", "text/javascript; charset=utf-8", "dialog.js")
 )
 
 // ShellRoutes mounts the shell's files on a ServeMux: /static/shell.css, /static/shell.js, the

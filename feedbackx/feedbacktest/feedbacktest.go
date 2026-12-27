@@ -115,3 +115,11 @@ func (f *Fake) create(w http.ResponseWriter, r *http.Request) {
 		"id": m.ID, "url": base + "/requests/" + strconv.FormatInt(m.ID, 10), "mine_url": base + "/my",
 	})
 }
+
+// Setenv points ConfigFromEnv (feedbackx.FromEnv) at the fake for the test: FEEDBACK_URL and
+// FEEDBACK_TOKEN (Token).
+func (f *Fake) Setenv(t testing.TB) {
+	t.Helper()
+	t.Setenv("FEEDBACK_URL", f.URL)
+	t.Setenv("FEEDBACK_TOKEN", Token)
+}

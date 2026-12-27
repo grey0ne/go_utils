@@ -14,10 +14,17 @@ var assets embed.FS
 
 // asset serves an embedded file of assets/ with its type, revalidated by its ETag (a page loads it
 // as /static/<name>: it changes with a go_utils upgrade, the same URL).
-func asset(name, contentType string) http.Handler {
+func asset(name, contentType string, more ...string) http.Handler {
 	data, err := assets.ReadFile("assets/" + name)
 	if err != nil {
 		panic(err)
+	}
+	for _, m := range more { // served as one file after it
+		next, err := assets.ReadFile("assets/" + m)
+		if err != nil {
+			panic(err)
+		}
+		data = append(append(data, '\n'), next...)
 	}
 	sum := sha256.Sum256(data)
 	etag := `"` + hex.EncodeToString(sum[:8]) + `"`

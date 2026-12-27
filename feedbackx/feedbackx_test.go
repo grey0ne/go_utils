@@ -1,8 +1,11 @@
 package feedbackx_test
 
 import (
+	"testing/fstest"
+
 	"context"
 	"errors"
+	"github.com/grey0ne/go_utils/i18n"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -109,7 +112,7 @@ func TestWidget(t *testing.T) {
 	f := feedbacktest.New().Start(t)
 	s := widgetServer(t, feedbackx.New(feedbackx.Config{URL: f.URL, Key: feedbacktest.Token}))
 	ada := map[string]string{"X-User": "sub-ada", "X-Lang": "en"}
-	dialog := map[string]string{"X-User": "sub-ada", "X-Lang": "en", "HX-Request": "true", "HX-Target": "dialog",
+	dialog := map[string]string{"X-User": "sub-ada", "X-Lang": "en", "HX-Request": "true", "HX-Target": "feedback-dialog",
 		"HX-Current-URL": "https://ap.example/tracker?x=1#top"}
 
 	// The button and the form: only for a signed-in user, the form only into the dialog.
@@ -117,20 +120,21 @@ func TestWidget(t *testing.T) {
 		t.Fatalf("an anonymous visitor's button: %q", body)
 	}
 	if _, body := call(t, s, "GET", "/button", nil, ada); !strings.Contains(body, `class="shell-feedback-button"`) ||
-		!strings.Contains(body, `hx-get="/feedback"`) || !strings.Contains(body, `aria-label="Feedback"`) {
+		!strings.Contains(body, `hx-get="/feedback"`) || !strings.Contains(body, `aria-label="Feedback"`) ||
+		!strings.Contains(body, `hx-target="#feedback-dialog"`) || !strings.Contains(body, `<dialog id="feedback-dialog" class="dialog" data-dialog`) {
 		t.Fatalf("button: %s", body)
 	}
 	if _, body := call(t, s, "GET", "/button", nil, map[string]string{"X-User": "x", "X-Lang": "ru"}); !strings.Contains(body, "Обратная связь") {
 		t.Fatalf("russian button: %s", body)
 	}
-	if code, _ := call(t, s, "GET", "/feedback", nil, map[string]string{"HX-Request": "true", "HX-Target": "dialog"}); code != 404 {
+	if code, _ := call(t, s, "GET", "/feedback", nil, map[string]string{"HX-Request": "true", "HX-Target": "feedback-dialog"}); code != 404 {
 		t.Fatalf("anonymous form: %d", code)
 	}
 	if code, _ := call(t, s, "GET", "/feedback", nil, ada); code != 404 {
 		t.Fatalf("the form outside the dialog: %d", code)
 	}
 	code, body := call(t, s, "GET", "/feedback", nil, dialog)
-	if code != 200 || !strings.Contains(body, `id="dialog-title"`) || !strings.Contains(body, `name="text"`) ||
+	if code != 200 || !strings.Contains(body, `id="feedback-dialog-title"`) || !strings.Contains(body, `name="text"`) ||
 		!strings.Contains(body, `name="page_url" value="https://ap.example/tracker?x=1"`) {
 		t.Fatalf("form: %d %s", code, body)
 	}
@@ -177,5 +181,39 @@ func TestWidget(t *testing.T) {
 	}
 	if code, _ := call(t, off, "POST", "/feedback", url.Values{"text": {"x"}}, dialog); code != 404 {
 		t.Fatalf("post without a key: %d", code)
+	}
+}
+
+// A service connects it with FromEnv and its user: the language of go_utils i18n by default.
+func TestFromEnv(t *testing.T) {
+	f := feedbacktest.New().Start(t)
+	f.Setenv(t)
+	w := feedbackx.FromEnv(func(r *http.Request) (feedbackx.User, bool) { return feedbackx.User{Sub: "sub-1"}, true }, nil)
+	b, err := i18n.Load(i18n.Options{Default: "en"}, fstest.MapFS{"en.json": {Data: []byte("{}")}, "es.json": {Data: []byte("{}")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	w.Routes(mux)
+	h := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		r = r.WithContext(i18n.WithLocalizer(r.Context(), b.Localizer(r.Header.Get("X-Lang"))))
+		if r.URL.Path == "/button" {
+			_, _ = rw.Write([]byte(w.Button(r)))
+			return
+		}
+		mux.ServeHTTP(rw, r)
+	})
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	if _, body := call(t, s, "GET", "/button", nil, map[string]string{"X-Lang": "es"}); !strings.Contains(body, `aria-label="Comentarios"`) {
+		t.Fatalf("the button in the localizer's language: %s", body)
+	}
+	_, body := call(t, s, "POST", feedbackx.Path, url.Values{"text": {"Hola"}}, map[string]string{"X-Lang": "es", "HX-Request": "true", "HX-Target": feedbackx.DialogID})
+	if got := f.Messages(); len(got) != 1 || got[0].Lang != "es" || got[0].Text != "Hola" || !strings.Contains(body, "Gracias") {
+		t.Fatalf("sent through the environment's client: %+v %s", got, body)
+	}
+	t.Setenv("FEEDBACK_TOKEN", "")
+	if off := feedbackx.FromEnv(w.User, nil); off.Client.Enabled() {
+		t.Fatal("no FEEDBACK_TOKEN: the widget is on")
 	}
 }

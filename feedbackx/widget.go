@@ -11,33 +11,59 @@ import (
 	"unicode/utf8"
 
 	"github.com/grey0ne/go_utils/httpx"
+	"github.com/grey0ne/go_utils/i18n"
 )
 
 // Widget is the feedback form of a service's pages: a button in the shell's head opens a dialog
-// (httpx.Dialog: the page has the #dialog element and dialog.js) with one field; the form posts to
-// the service's own backend, which sends the message with the signed-in user's Grey ID identity
-// (Client.Send). Only users with a Grey ID account see the button; the routes answer 404 to
-// anyone else, and to everyone while the client has no key.
+// of its own (written with the button; shell.js moves it out of the sidebar and opens it:
+// httpx.ShellJS includes dialog.js) with one field; the form posts to the service's own backend,
+// which sends the message with the signed-in user's Grey ID identity (Client.Send). Only users with
+// a Grey ID account see the button; the routes answer 404 to anyone else, and to everyone while
+// the service has no key (FEEDBACK_TOKEN unset: the feature is off). A service connects it with:
 //
-//	fb := &feedbackx.Widget{Client: feedbackx.New(feedbackx.ConfigFromEnv()), Path: "/feedback",
-//		User: func(r *http.Request) (feedbackx.User, bool) { … the session's user … },
-//		Lang: func(r *http.Request) string { … the page's language … }, Log: log}
-//	fb.Routes(mux)                     // behind the site's CSRF protection (a POST of the cookie session)
-//	{{.Feedback}}                      // in .shell-head, after the brand: fb.Button(r)
+//	fb := feedbackx.FromEnv(func(r *http.Request) (feedbackx.User, bool) {
+//		u := userFrom(r.Context()) // the session's user; none or no Grey ID account: false
+//		if u == nil || u.GreyIDSub == "" {
+//			return feedbackx.User{}, false
+//		}
+//		return feedbackx.User{Sub: u.GreyIDSub, Email: u.Email, Name: u.Name}, true
+//	}, log)
+//	fb.Routes(mux)   // behind the site's CSRF protection; feedbackx.Path outside the language prefixes
+//	{{.Feedback}}    // in .shell-head after the brand: fb.Button(r) of the page's data
 type Widget struct {
 	Client *Client
-	// Path of the form's routes (default "/feedback").
+	// Path of the form's routes (default Path).
 	Path string
 	// User: the request's signed-in user with a Grey ID account; false hides the widget.
 	User func(*http.Request) (User, bool)
-	// Lang: the page's language (ru, en, es, kk; another gets English; nil: ru).
+	// Lang: the page's language (ru, en, es, kk; another gets English); nil: the request's
+	// go_utils i18n localizer, Russian without one.
 	Lang func(*http.Request) string
 	Log  *slog.Logger
 }
 
+// Path is the default path of the form's routes: a site with language prefixes skips it
+// (i18n.Prefixes.Skip), the form being the same on every page.
+const Path = "/feedback"
+
+// DialogID is the id of the widget's own dialog (the page's #dialog stays the page's).
+const DialogID = "feedback-dialog"
+
+// FromEnv is the widget of a service with the client of ConfigFromEnv (FEEDBACK_TOKEN,
+// FEEDBACK_URL) and the user of the request.
+func FromEnv(user func(*http.Request) (User, bool), log *slog.Logger) *Widget {
+	return &Widget{Client: New(ConfigFromEnv()), User: user, Log: log}
+}
+
+// inDialog: an htmx request loading the widget's dialog (not a boosted page, not the history).
+func inDialog(r *http.Request) bool {
+	return httpx.IsHTMX(r) && r.Header.Get("HX-Target") == DialogID &&
+		r.Header.Get("HX-History-Restore-Request") == "" && r.Header.Get("HX-Boosted") == ""
+}
+
 func (w *Widget) path() string {
 	if w.Path == "" {
-		return "/feedback"
+		return Path
 	}
 	return w.Path
 }
@@ -51,21 +77,20 @@ func (w *Widget) user(r *http.Request) (User, bool) {
 }
 
 func (w *Widget) texts(r *http.Request) texts {
-	lang := "ru"
-	if w.Lang != nil {
-		lang = w.Lang(r)
-	}
-	if t, ok := allTexts[lang]; ok {
+	if t, ok := allTexts[w.lang(r)]; ok {
 		return t
 	}
 	return allTexts["en"]
 }
 
 func (w *Widget) lang(r *http.Request) string {
-	if w.Lang == nil {
-		return "ru"
+	if w.Lang != nil {
+		return w.Lang(r)
 	}
-	return w.Lang(r)
+	if l := i18n.FromContext(r.Context()); l != nil {
+		return l.Lang()
+	}
+	return "ru"
 }
 
 // Routes mounts GET and POST of the form on mux.
@@ -74,7 +99,7 @@ func (w *Widget) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+w.path(), w.handleSend)
 }
 
-// Button is the opener for the shell's head: empty for a visitor who may not write.
+// Button is the opener for the shell's head with its dialog: empty for a visitor who may not write.
 func (w *Widget) Button(r *http.Request) template.HTML {
 	if _, ok := w.user(r); !ok {
 		return ""
@@ -110,7 +135,7 @@ func (w *Widget) write(rw http.ResponseWriter, name string, v view) {
 }
 
 func (w *Widget) handleForm(rw http.ResponseWriter, r *http.Request) {
-	if _, ok := w.user(r); !ok || !httpx.InDialog(r) {
+	if _, ok := w.user(r); !ok || !inDialog(r) {
 		http.NotFound(rw, r)
 		return
 	}
@@ -176,13 +201,14 @@ func pageURL(s string) string {
 const bubble = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/></svg>`
 
 var tmpl = template.Must(template.New("feedback").Funcs(template.FuncMap{"bubble": func() template.HTML { return bubble }}).Parse(`
-{{define "button"}}<button type="button" class="shell-feedback-button" hx-get="{{.Path}}" hx-target="#dialog" aria-haspopup="dialog" aria-label="{{.T.Button}}" title="{{.T.Button}}">{{bubble}}</button>{{end}}
+{{define "button"}}<button type="button" class="shell-feedback-button" hx-get="{{.Path}}" hx-target="#feedback-dialog" aria-haspopup="dialog" aria-label="{{.T.Button}}" title="{{.T.Button}}">{{bubble}}</button>
+<dialog id="feedback-dialog" class="dialog" data-dialog aria-labelledby="feedback-dialog-title"></dialog>{{end}}
 
-{{define "head"}}<header class="dialog-head"><h2 id="dialog-title">{{.T.Title}}</h2>
+{{define "head"}}<header class="dialog-head"><h2 id="feedback-dialog-title">{{.T.Title}}</h2>
   <button type="button" class="dialog-close" data-dialog-close aria-label="{{.T.Close}}">×</button></header>{{end}}
 
 {{define "form"}}{{template "head" .}}
-<form class="form" method="post" action="{{.Path}}" hx-post="{{.Path}}" hx-target="#dialog">
+<form class="form" method="post" action="{{.Path}}" hx-post="{{.Path}}" hx-target="#feedback-dialog">
   {{with .Error}}<div class="form-error" role="alert">{{.}}</div>{{end}}
   <input type="hidden" name="page_url" value="{{.PageURL}}">
   <label class="field"><span>{{.T.Label}}</span>
@@ -205,7 +231,7 @@ type texts struct {
 var allTexts = map[string]texts{
 	"ru": {
 		Button: "Обратная связь", Title: "Обратная связь", Label: "Что хотите сказать команде?",
-		Hint: "Идея, ошибка, вопрос. Ответ и статус появятся в Feedback: войдите туда с тем же Grey ID.",
+		Hint: "Идея, ошибка, вопрос. Сообщение увидят только команда и вы: ответ и статус появятся в Feedback, войдите туда с тем же Grey ID.",
 		Send: "Отправить", Cancel: "Отмена", Close: "Закрыть",
 		Thanks: "Спасибо! Сообщение отправлено команде.", Mine: "Мои сообщения в Feedback",
 		Empty: "Напишите сообщение.", TooLong: "Сообщение слишком длинное.",
@@ -214,7 +240,7 @@ var allTexts = map[string]texts{
 	},
 	"en": {
 		Button: "Feedback", Title: "Feedback", Label: "What would you like to tell the team?",
-		Hint: "An idea, a bug, a question. The answer and the status will be in Feedback: sign in there with the same Grey ID.",
+		Hint: "An idea, a bug, a question. Only the team and you will see it: the answer and the status will be in Feedback, sign in there with the same Grey ID.",
 		Send: "Send", Cancel: "Cancel", Close: "Close",
 		Thanks: "Thank you! The message has been sent to the team.", Mine: "My messages in Feedback",
 		Empty: "Write a message.", TooLong: "The message is too long.",
@@ -223,7 +249,7 @@ var allTexts = map[string]texts{
 	},
 	"es": {
 		Button: "Comentarios", Title: "Comentarios", Label: "¿Qué quiere decirle al equipo?",
-		Hint: "Una idea, un error, una pregunta. La respuesta y el estado estarán en Feedback: entre allí con el mismo Grey ID.",
+		Hint: "Una idea, un error, una pregunta. Solo lo verán el equipo y usted: la respuesta y el estado estarán en Feedback, entre allí con el mismo Grey ID.",
 		Send: "Enviar", Cancel: "Cancelar", Close: "Cerrar",
 		Thanks: "¡Gracias! El mensaje se ha enviado al equipo.", Mine: "Mis mensajes en Feedback",
 		Empty: "Escriba un mensaje.", TooLong: "El mensaje es demasiado largo.",
@@ -232,7 +258,7 @@ var allTexts = map[string]texts{
 	},
 	"kk": {
 		Button: "Кері байланыс", Title: "Кері байланыс", Label: "Командаға не айтқыңыз келеді?",
-		Hint: "Идея, қате, сұрақ. Жауап пен күйі Feedback-те болады: сол Grey ID арқылы кіріңіз.",
+		Hint: "Идея, қате, сұрақ. Хабарламаны тек команда мен сіз көресіз: жауап пен күйі Feedback-те болады, сол Grey ID арқылы кіріңіз.",
 		Send: "Жіберу", Cancel: "Бас тарту", Close: "Жабу",
 		Thanks: "Рақмет! Хабарлама командаға жіберілді.", Mine: "Feedback-тегі хабарламаларым",
 		Empty: "Хабарлама жазыңыз.", TooLong: "Хабарлама тым ұзын.",

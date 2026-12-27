@@ -26,6 +26,9 @@
 // empties it.
 (function () {
   "use strict";
+  // Once per page: shell.js includes this script too (httpx.ShellJS), a page may also load it.
+  if (window.greyDialog) return;
+  window.greyDialog = true;
 
   function isDialog(el) {
     return el instanceof HTMLDialogElement && el.hasAttribute("data-dialog");

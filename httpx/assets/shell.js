@@ -44,11 +44,18 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
-    var apps = document.getElementById("shell-apps");
-    if (apps && apps.open) return; // the dialog closes first (natively)
+    if (document.querySelector("dialog[open]")) return; // a dialog closes first (natively)
     var r = document.querySelector("[data-shell][data-open]");
     if (r) { e.preventDefault(); setOpen(r, false, true); }
   });
+
+  // A dialog written in the sidebar (the feedback button's: go_utils feedbackx) moves to the end
+  // of the body: the closed drawer hides what it holds and the open one makes the rest inert.
+  function portal() {
+    Array.prototype.forEach.call(document.querySelectorAll(".shell-nav dialog"), function (d) { document.body.appendChild(d); });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", portal); else portal();
+  document.addEventListener("htmx:afterSettle", portal);
 
   function closeAll() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-shell][data-open]"), function (r) { setOpen(r, false, false); });

@@ -11,7 +11,7 @@ func TestShell(t *testing.T) {
 	for _, c := range []struct {
 		h          http.Handler
 		ctype, has string
-	}{{ShellCSS, "text/css", ".shell-nav"}, {ShellJS, "text/javascript", "data-shell-toggle"}} {
+	}{{ShellCSS, "text/css", ".shell-nav"}, {ShellJS, "text/javascript", "data-shell-toggle"}, {ShellJS, "text/javascript", "window.greyDialog"}} {
 		rec := httptest.NewRecorder()
 		c.h.ServeHTTP(rec, httptest.NewRequest("GET", "/static/x", nil))
 		etag := rec.Header().Get("ETag")
