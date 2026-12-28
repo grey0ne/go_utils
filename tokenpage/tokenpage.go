@@ -382,9 +382,11 @@ func (p *Page) tr(r *http.Request, s string) string {
 }
 
 // ClaudeCommand is the command that connects Claude Code to an MCP endpoint with a token, in the
-// user scope (every directory), as mcpx.ClaudeCommand.
+// user scope (every directory), as mcpx.ClaudeCommand. It removes a connection of the same name
+// first: a new token replaces the old one (claude mcp add refuses a name that exists).
 func ClaudeCommand(name, url, token string) string {
-	return "claude mcp add --scope user --transport http " + name + " " + url + ` --header "Authorization: Bearer ` + token + `"`
+	return "claude mcp remove --scope user " + name + " 2>/dev/null; " +
+		"claude mcp add --scope user --transport http " + name + " " + url + ` --header "Authorization: Bearer ` + token + `"`
 }
 
 func (p *Page) date(r *http.Request, lang string, t time.Time) template.HTML {
