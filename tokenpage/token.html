@@ -1,0 +1,36 @@
+<section class="page narrow tokenpage">
+  <p><a href="{{.List}}">← {{.T.title}}</a></p>
+  <h1>{{.Token.Name}}</h1>
+
+  {{with .New}}<section class="card token-new" role="status">
+    <h3>{{.Title}}</h3>
+    <p>{{$.T.copy_now}}</p>
+    <pre><code>{{.Secret}}</code></pre>
+    {{if .Command}}<p>{{$.T.claude_code}}</p>
+    <pre><code>{{.Command}}</code></pre>
+    <p>{{$.T.other_clients}} <code>{{$.MCPURL}}</code>, <code>Authorization: Bearer &lt;token&gt;</code>.</p>{{end}}
+    {{if $.APIURL}}<p>{{$.T.api_use}} <code>{{$.APIURL}}</code>, <code>Authorization: Bearer &lt;token&gt;</code>.</p>{{end}}
+  </section>{{end}}
+
+  <dl class="props card">
+    <dt>{{.T.access}}</dt><dd>{{.Token.Access}}</dd>
+    <dt>{{.T.created_label}}</dt><dd>{{.Token.Created}}</dd>
+    <dt>{{.T.used_label}}</dt><dd>{{.Token.LastUsed}}</dd>
+  </dl>
+
+  <h2>{{.T.permissions}}</h2>
+  {{if .Reads}}<p>{{.T.op_read}}</p>{{end}}
+  {{range .Groups}}<section class="token-group">
+    <h3>{{.Title}}</h3>
+    <ul>{{range .Ops}}<li><code>{{.Name}}</code>{{with .Title}} {{.}}{{end}} <span class="muted">· {{if .Read}}{{$.T.op_reads}}{{else}}{{$.T.op_changes}}{{end}}</span></li>{{end}}</ul>
+  </section>{{end}}
+  {{with .Others}}<section class="token-group">
+    <h3>{{$.T.others}}</h3>
+    <ul>{{range .}}<li><code>{{.}}</code></li>{{end}}</ul>
+  </section>{{end}}
+  {{if and (not .Reads) (not .Groups) (not .Others)}}<p class="muted">{{.T.access_none}}</p>{{end}}
+
+  <form method="post" action="{{.List}}/{{.Token.ID}}/delete" hx-confirm="{{.Token.Confirm}}">
+    <button class="button danger">{{.T.revoke}}</button>
+  </form>
+</section>

@@ -32,6 +32,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -77,10 +78,10 @@ type Page struct {
 	Log  *slog.Logger
 }
 
-//go:embed page.html
+//go:embed list.html new.html token.html
 var files embed.FS
 
-var tmpl = template.Must(template.New("page.html").ParseFS(files, "page.html"))
+var tmpl = template.Must(template.New("").ParseFS(files, "*.html"))
 
 // Routes mounts the page on the mux at path: GET and POST path, POST path/{id}/delete, each
 // through wrap (the project's session requirement; nil: none).
@@ -106,40 +107,54 @@ func (p *Page) Routes(mux *http.ServeMux, path string, wrap func(http.Handler) h
 		p.Base = path
 	}
 	mux.Handle("GET "+path, wrap(http.HandlerFunc(p.Show)))
+	mux.Handle("GET "+path+"/new", wrap(http.HandlerFunc(p.New)))
 	mux.Handle("POST "+path, wrap(http.HandlerFunc(p.Create)))
+	mux.Handle("GET "+path+"/{id}", wrap(http.HandlerFunc(p.Get)))
 	mux.Handle("POST "+path+"/{id}/delete", wrap(http.HandlerFunc(p.Revoke)))
 }
 
-// view is what the template draws.
+// The pages: the list (GET Base), the new token's form (GET Base/new, POST Base), a token's page
+// (GET Base/{id}: its permissions by section, revoke) — the secret shown once on it right after it
+// is created (the answer of POST Base, rendered, not redirected).
+const (
+	pageList  = "list.html"
+	pageNew   = "new.html"
+	pageToken = "token.html"
+)
+
+// view is what the templates draw.
 type view struct {
 	T       map[string]string
 	Intro   string
-	Action  string
+	List    string // the list's path in the request's language
 	MCPURL  string
 	APIURL  string
 	SpecURL string
-	Tokens  []tokenView
-	New     *created
-	Name    string
-	Error   string
 	Extra   template.HTML
-	// Limits: the form chooses the access (Ops and a store with permissions); Access is the choice
-	// (full, read, custom), Ops the operations to choose from.
-	Limits      bool
+	// The list.
+	Tokens []tokenView
+	// The form: the refused values, the choice (read, custom), the operations by section.
+	Name        string
+	Error       string
 	Access      string
 	Groups      []groupView
 	ReadChecked bool
-	// chosen: the ticked operations of a refused form.
-	chosen []string
+	chosen      []string
+	// A token's page; New: it was created by this request (the secret shown once).
+	Token  *tokenView
+	New    *created
+	Reads  bool // its permissions include every reading operation
+	Others []string
 }
 
 type tokenView struct {
 	ID, Name, Confirm, Access string
 	Created, Used             template.HTML
+	LastUsed                  template.HTML // the date alone, or "never" (a token's page)
 }
 
 type created struct {
-	Name, Title, Secret, Command, Access string
+	Title, Secret, Command string
 }
 
 // Permission: a permission of More.
@@ -162,18 +177,38 @@ type opView struct {
 	Checked     bool
 }
 
-// Show is the page.
+// Show is the list.
 func (p *Page) Show(w http.ResponseWriter, r *http.Request) {
-	p.render(w, r, http.StatusOK, view{})
+	p.render(w, r, http.StatusOK, pageList, view{})
 }
 
-// ShowStatus is the page with a status: the answer of a project's own form in Extra (422 for
-// its refused values, the new secret of its own kind of token shown once).
+// ShowStatus is the list with a status: the answer of a project's own form in Extra (422 for its
+// refused values, the new secret of its own kind of token shown once).
 func (p *Page) ShowStatus(w http.ResponseWriter, r *http.Request, status int) {
-	p.render(w, r, status, view{})
+	p.render(w, r, status, pageList, view{})
 }
 
-// Create issues a token named by the form's name, with the chosen access, and shows it once.
+// New is the new token's form.
+func (p *Page) New(w http.ResponseWriter, r *http.Request) {
+	p.render(w, r, http.StatusOK, pageNew, view{})
+}
+
+// Get is a token's page (404: another's or unknown).
+func (p *Page) Get(w http.ResponseWriter, r *http.Request) {
+	store, owner := p.Caller(r)
+	tok, err := store.Get(r.Context(), owner, r.PathValue("id"))
+	if errors.Is(err, apitoken.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		p.fail(w, r, err)
+		return
+	}
+	p.render(w, r, http.StatusOK, pageToken, p.tokenPage(r, tok, nil))
+}
+
+// Create issues a token named by the form's name, with the chosen access, and shows its page with
+// the secret once; a refused form comes back with the values (422).
 func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 	store, owner := p.Caller(r)
 	t := messages[p.lang(r)]
@@ -186,32 +221,32 @@ func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 	again := view{Name: strings.Join(strings.Fields(r.PostFormValue("name")), " "), Access: access, chosen: r.PostForm["op"]}
 	if !ok {
 		again.Error = t["ops_required"]
-		p.render(w, r, http.StatusUnprocessableEntity, again)
+		p.render(w, r, http.StatusUnprocessableEntity, pageNew, again)
 		return
 	}
 	secret, tok, err := store.CreateWith(r.Context(), owner, r.PostFormValue("name"), perms)
 	switch {
 	case errors.Is(err, apitoken.ErrNameRequired):
 		again.Error = t["name_required"]
-		p.render(w, r, http.StatusUnprocessableEntity, again)
+		p.render(w, r, http.StatusUnprocessableEntity, pageNew, again)
 		return
 	case errors.Is(err, apitoken.ErrNameTooLong):
 		again.Error = t["name_too_long"]
-		p.render(w, r, http.StatusUnprocessableEntity, again)
+		p.render(w, r, http.StatusUnprocessableEntity, pageNew, again)
 		return
 	case err != nil:
 		p.fail(w, r, err)
 		return
 	}
 	p.log().Info("api token created", "owner", owner, "token", tok.ID, "permissions", strings.Join(tok.Permissions, ","))
-	v := view{New: &created{Name: tok.Name, Secret: secret, Access: accessText(t, tok.Permissions)}}
+	c := &created{Title: strings.ReplaceAll(t["created_title"], "{name}", tok.Name), Secret: secret}
 	if p.MCPURL != "" {
-		v.New.Command = ClaudeCommand(p.Name, p.MCPURL, secret)
+		c.Command = ClaudeCommand(p.Name, p.MCPURL, secret)
 	}
-	p.render(w, r, http.StatusOK, v)
+	p.render(w, r, http.StatusOK, pageToken, p.tokenPage(r, tok, c))
 }
 
-// Revoke deletes a token of the caller and goes back to the page.
+// Revoke deletes a token of the caller and goes back to the list.
 func (p *Page) Revoke(w http.ResponseWriter, r *http.Request) {
 	store, owner := p.Caller(r)
 	err := store.Revoke(r.Context(), owner, r.PathValue("id"))
@@ -248,98 +283,172 @@ func (p *Page) permissions(r *http.Request) (apitoken.Permissions, string, bool)
 	return apitoken.Permissions{apitoken.Read}, "read", true
 }
 
-// accessText: what the token may do, for the list.
-func accessText(t map[string]string, perms apitoken.Permissions) string {
-	switch {
-	case len(perms) == 0:
-		return t["access_none"]
-	case len(perms) == 1 && perms[0] == apitoken.Read:
-		return t["access_read"]
-	}
-	names := make([]string, len(perms))
-	for i, e := range perms {
-		names[i] = e
+// summary: what a token may do, in short (the list, its page).
+func summary(lang string, perms apitoken.Permissions) string {
+	t := messages[lang]
+	n, reads := 0, false
+	for _, e := range perms {
 		if e == apitoken.Read {
-			names[i] = t["op_read"]
+			reads = true
+		} else {
+			n++
 		}
 	}
-	return t["access_ops"] + " " + strings.Join(names, ", ")
+	switch {
+	case n == 0 && !reads:
+		return t["access_none"]
+	case n == 0:
+		return t["access_read"]
+	case reads:
+		return strings.ReplaceAll(t["access_read_plus"], "{ops}", count(lang, n))
+	}
+	return count(lang, n)
 }
 
-func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, v view) {
-	store, owner := p.Caller(r)
-	tokens, err := store.List(r.Context(), owner)
-	if err != nil {
-		p.fail(w, r, err)
-		return
+// count: "3 операции", "5 operations".
+func count(lang string, n int) string {
+	t := messages[lang]
+	key := "ops_many"
+	switch lang {
+	case "ru":
+		switch m10, m100 := n%10, n%100; {
+		case m10 == 1 && m100 != 11:
+			key = "ops_one"
+		case m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14):
+			key = "ops_few"
+		}
+	case "kk":
+	default:
+		if n == 1 {
+			key = "ops_one"
+		}
 	}
+	return strconv.Itoa(n) + " " + t[key]
+}
+
+// sections: the operations of Ops and More by section, in the order declared; keep (nil: all)
+// limits them to those it holds.
+func (p *Page) sections(r *http.Request, keep func(name string) bool, checked map[string]bool) []groupView {
+	var out []groupView
+	at := map[string]int{}
+	add := func(group string, o opView) {
+		if keep != nil && !keep(o.Name) {
+			return
+		}
+		i, ok := at[group]
+		if !ok {
+			i, at[group] = len(out), len(out)
+			out = append(out, groupView{Title: p.tr(r, group)})
+		}
+		out[i].Ops = append(out[i].Ops, o)
+	}
+	for _, m := range p.Ops.Metas() {
+		add(m.Group, opView{Name: m.Name, Title: m.Title, Read: m.Kind == apix.Read, Checked: checked[m.Name]})
+	}
+	for _, m := range p.More {
+		add(m.Group, opView{Name: m.Name, Title: p.tr(r, m.Title), Read: m.Read, Checked: checked[m.Name]})
+	}
+	return out
+}
+
+// tokenPage: a token's page — its permissions by section (every reading operation as one line;
+// names no operation has any more apart).
+func (p *Page) tokenPage(r *http.Request, tok apitoken.Token, c *created) view {
+	lang := p.lang(r)
+	tv := p.tokenView(r, lang, tok)
+	v := view{Token: &tv, New: c}
+	held := map[string]bool{}
+	for _, e := range tok.Permissions {
+		held[e] = true
+	}
+	v.Reads = held[apitoken.Read]
+	v.Groups = p.sections(r, func(name string) bool { return held[name] }, nil)
+	known := map[string]bool{apitoken.Read: true}
+	for _, m := range p.Ops.Metas() {
+		known[m.Name] = true
+	}
+	for _, m := range p.More {
+		known[m.Name] = true
+	}
+	for _, e := range tok.Permissions {
+		if !known[e] {
+			v.Others = append(v.Others, e)
+		}
+	}
+	return v
+}
+
+func (p *Page) tokenView(r *http.Request, lang string, t apitoken.Token) tokenView {
+	msgs := messages[lang]
+	tv := tokenView{ID: t.ID, Name: t.Name, Created: p.date(r, lang, t.CreatedAt), Access: summary(lang, t.Permissions),
+		Used: template.HTML(template.HTMLEscapeString(msgs["unused"])), Confirm: strings.ReplaceAll(msgs["revoke_confirm"], "{name}", t.Name)}
+	tv.LastUsed = tv.Used
+	if t.LastUsedAt != nil {
+		tv.LastUsed = p.date(r, lang, *t.LastUsedAt)
+		tv.Used = template.HTML(strings.ReplaceAll(template.HTMLEscapeString(msgs["used"]), "{date}", string(tv.LastUsed)))
+	}
+	return tv
+}
+
+func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, name string, v view) {
 	lang := p.lang(r)
 	v.T = messages[lang]
 	v.Intro = p.tr(r, p.Intro)
-	v.Action = p.page(r)
+	v.List = p.page(r)
 	v.MCPURL, v.APIURL = p.MCPURL, strings.TrimSuffix(p.APIURL, "/")
 	if v.APIURL != "" {
 		v.SpecURL = v.APIURL + "/openapi.json"
 	}
-	for _, t := range tokens {
-		tv := tokenView{ID: t.ID, Name: t.Name, Created: p.date(r, lang, t.CreatedAt), Access: accessText(v.T, t.Permissions),
-			Used: template.HTML(template.HTMLEscapeString(v.T["unused"])), Confirm: strings.ReplaceAll(v.T["revoke_confirm"], "{name}", t.Name)}
-		if t.LastUsedAt != nil {
-			used := strings.ReplaceAll(template.HTMLEscapeString(v.T["used"]), "{date}", string(p.date(r, lang, *t.LastUsedAt)))
-			tv.Used = template.HTML(used)
+	title := v.T["title"]
+	switch name {
+	case pageList:
+		store, owner := p.Caller(r)
+		tokens, err := store.List(r.Context(), owner)
+		if err != nil {
+			p.fail(w, r, err)
+			return
 		}
-		v.Tokens = append(v.Tokens, tv)
-	}
-	v.Limits = true
-	{
+		for _, t := range tokens {
+			v.Tokens = append(v.Tokens, p.tokenView(r, lang, t))
+		}
+		if p.Extra != nil {
+			v.Extra = p.Extra(r)
+		}
+	case pageNew:
+		title = v.T["new_title"]
 		if v.Access == "" {
 			v.Access = "read"
 		}
-		chosen := map[string]bool{}
+		checked := map[string]bool{}
 		for _, o := range v.chosen {
-			chosen[o] = true
+			checked[o] = true
 		}
-		at := map[string]int{}
-		add := func(group string, o opView) {
-			i, ok := at[group]
-			if !ok {
-				i, at[group] = len(v.Groups), len(v.Groups)
-				v.Groups = append(v.Groups, groupView{Title: p.tr(r, group)})
-			}
-			v.Groups[i].Ops = append(v.Groups[i].Ops, o)
-		}
-		for _, m := range p.Ops.Metas() {
-			add(m.Group, opView{Name: m.Name, Title: m.Title, Read: m.Kind == apix.Read, Checked: chosen[m.Name]})
-		}
-		for _, m := range p.More {
-			add(m.Group, opView{Name: m.Name, Title: p.tr(r, m.Title), Read: m.Read, Checked: chosen[m.Name]})
-		}
-		v.ReadChecked = chosen[apitoken.Read]
-	}
-	if v.New != nil {
-		v.New.Title = strings.ReplaceAll(v.T["created_title"], "{name}", v.New.Name)
-	}
-	if p.Extra != nil {
-		v.Extra = p.Extra(r)
+		v.Groups = p.sections(r, nil, checked)
+		v.ReadChecked = checked[apitoken.Read]
+	case pageToken:
+		title = v.Token.Name
 	}
 	var b bytes.Buffer
-	if err := tmpl.Execute(&b, v); err != nil {
+	if err := tmpl.ExecuteTemplate(&b, name, v); err != nil {
 		p.fail(w, r, err)
 		return
 	}
-	// Never cached: the page may show a new token.
+	// Never cached: a page may show a new token.
 	w.Header().Set("Cache-Control", "no-store")
-	p.Render(w, r, status, v.T["title"], template.HTML(b.String()))
+	p.Render(w, r, status, title, template.HTML(b.String()))
 }
 
 // page: the page's path in the request's language (Base and Path; without Base the request's
-// path, …/{id}/delete cut off).
+// path, …/new, …/{id} and …/{id}/delete cut off).
 func (p *Page) page(r *http.Request) string {
 	base := p.Base
 	if base == "" {
 		base = strings.TrimSuffix(r.URL.Path, "/")
-		if r.PathValue("id") != "" {
+		switch {
+		case strings.HasSuffix(base, "/delete"):
 			base = path.Dir(path.Dir(base))
+		case r.PathValue("id") != "", strings.HasSuffix(base, "/new"):
+			base = path.Dir(base)
 		}
 	}
 	if p.Path != nil {

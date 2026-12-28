@@ -80,12 +80,19 @@ func TestPage(t *testing.T) {
 
 	code, body, _ := do("GET", "/tokens", "ann", "", nil)
 	if code != 200 || !strings.Contains(body, "<title>Доступ для агентов</title>") || !strings.Contains(body, "INTRO TEXT") ||
-		!strings.Contains(body, "Токенов нет.") || !strings.Contains(body, `href="https://test.example/api/openapi.json"`) {
+		!strings.Contains(body, "Токенов нет.") || !strings.Contains(body, `href="https://test.example/api/openapi.json"`) ||
+		!strings.Contains(body, `href="/tokens/new"`) || strings.Contains(body, "<form") {
 		t.Fatalf("empty page: %d %s", code, body)
+	}
+	// The form is a page of its own.
+	if code, body, _ := do("GET", "/tokens/new", "ann", "", nil); code != 200 || !strings.Contains(body, "<title>Новый токен</title>") ||
+		!strings.Contains(body, `<form method="post" action="/tokens"`) || !strings.Contains(body, `href="/tokens">Отмена`) {
+		t.Fatalf("new: %d %s", code, body)
 	}
 	code, body, h := do("POST", "/tokens", "ann", "", url.Values{"name": {"laptop"}})
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`).FindString(body)
 	if code != 200 || secret == "" || !strings.Contains(body, "Токен «laptop» создан") || !strings.Contains(body, "claude mcp add --scope user --transport http test https://test.example/mcp") ||
+		!strings.Contains(body, "<title>laptop</title>") || !strings.Contains(body, "<dt>Доступ</dt><dd>только чтение</dd>") ||
 		h.Get("Cache-Control") != "no-store" {
 		t.Fatalf("created: %d %s", code, body)
 	}
@@ -99,9 +106,18 @@ func TestPage(t *testing.T) {
 	}
 	// English, under a language prefix: the forms post to that path.
 	_, body, _ = do("GET", "/en/tokens", "ann", "en", nil)
-	id := regexp.MustCompile(`action="/en/tokens/([0-9a-f-]{36})/delete"`).FindStringSubmatch(body)
-	if id == nil || !strings.Contains(body, "laptop") || !strings.Contains(body, "· used ") || !strings.Contains(body, `action="/en/tokens"`) {
+	id := regexp.MustCompile(`href="/en/tokens/([0-9a-f-]{36})"`).FindStringSubmatch(body)
+	if id == nil || !strings.Contains(body, "laptop") || !strings.Contains(body, "· used ") || !strings.Contains(body, `href="/en/tokens/new"`) {
 		t.Fatalf("en: %s", body)
+	}
+	// Its page: the secret no more, the revoke form.
+	_, body, _ = do("GET", "/en/tokens/"+id[1], "ann", "en", nil)
+	if !strings.Contains(body, `action="/en/tokens/`+id[1]+`/delete"`) || strings.Contains(body, secret) || !strings.Contains(body, "every reading operation") ||
+		!strings.Contains(body, `href="/en/tokens">`) {
+		t.Fatalf("en token: %s", body)
+	}
+	if code, _, _ := do("GET", "/en/tokens/new", "ann", "en", nil); code != 200 {
+		t.Errorf("en new: %d", code)
 	}
 	if _, body, _ := do("GET", "/tokens", "ann", "es", nil); !strings.Contains(body, "Acceso para agentes") {
 		t.Errorf("es: %s", body)
@@ -112,6 +128,12 @@ func TestPage(t *testing.T) {
 	// Another user neither sees nor revokes it.
 	if _, body, _ := do("GET", "/tokens", "bob", "", nil); strings.Contains(body, "laptop") {
 		t.Error("bob sees ann's token")
+	}
+	if code, _, _ := do("GET", "/tokens/"+id[1], "bob", "", nil); code != 404 {
+		t.Errorf("bob's view of it: %d", code)
+	}
+	if code, _, _ := do("GET", "/tokens/not-an-id", "ann", "", nil); code != 404 {
+		t.Errorf("an unknown id: %d", code)
 	}
 	if code, _, _ := do("POST", "/tokens/"+id[1]+"/delete", "bob", "", nil); code != 404 {
 		t.Errorf("bob revokes: %d", code)
@@ -151,8 +173,13 @@ func TestAccess(t *testing.T) {
 		mux.ServeHTTP(w, req)
 		return w.Code, w.Body.String()
 	}
+	get := func(path string) (int, string) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		return w.Code, w.Body.String()
+	}
 	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens", nil))
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens/new", nil))
 	if body := w.Body.String(); !strings.Contains(body, `name="access" value="read" checked`) || !strings.Contains(body, `value="add_note"`) ||
 		!strings.Contains(body, `value="chat_completions"`) || strings.Contains(body, `value="full"`) {
 		t.Fatalf("form: %s", body)
@@ -163,6 +190,7 @@ func TestAccess(t *testing.T) {
 		t.Fatalf("form: %s", body)
 	}
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
+	pages := map[string]string{} // the created token's page
 	for _, c := range []struct {
 		form url.Values
 		want string
@@ -182,14 +210,33 @@ func TestAccess(t *testing.T) {
 		if err != nil || strings.Join(id.Permissions, ",") != c.want {
 			t.Errorf("%v: %v %v", c.form, id.Permissions, err)
 		}
+		pages[c.form.Get("name")] = body
 	}
 	if code, body := post(url.Values{"name": {"none"}, "access": {"custom"}}); code != 422 || !strings.Contains(body, "Отметьте операции") || !strings.Contains(body, `value="none"`) {
 		t.Errorf("custom without operations: %d %s", code, body)
 	}
-	w = httptest.NewRecorder()
-	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens", nil))
-	if body := w.Body.String(); !strings.Contains(body, "· только чтение") || !strings.Contains(body, "· операции: все операции чтения, add_note") {
+	// The list: only how much; the operations on the token's page, by section.
+	if _, body := get("/tokens"); !strings.Contains(body, "только чтение ·") || !strings.Contains(body, "чтение и 1 операция ·") ||
+		!strings.Contains(body, "1 операция ·") || strings.Contains(body, "add_note") {
 		t.Errorf("list: %s", body)
+	}
+	adder := pages["adder"]
+	if !strings.Contains(adder, "<dd>чтение и 1 операция</dd>") || !strings.Contains(adder, "<p>все операции чтения</p>") ||
+		!strings.Contains(adder, "<h3>Notes (translated)</h3>") || !strings.Contains(adder, "<code>add_note</code>") ||
+		strings.Contains(adder, "<code>list_notes</code>") || strings.Contains(adder, "Danger") {
+		t.Errorf("adder's page: %s", adder)
+	}
+	// A permission of no operation any more is listed apart.
+	if _, _, err := store.CreateWith(ctx, "ann", "old", apitoken.Permissions{"gone_op"}); err != nil {
+		t.Fatal(err)
+	}
+	_, list := get("/tokens")
+	m := regexp.MustCompile(`href="/tokens/([0-9a-f-]{36})"><strong>old<`).FindStringSubmatch(list)
+	if m == nil {
+		t.Fatalf("list: %s", list)
+	}
+	if code, body := get("/tokens/" + m[1]); code != 200 || !strings.Contains(body, "Операции, которых больше нет") || !strings.Contains(body, "<code>gone_op</code>") {
+		t.Errorf("old: %d %s", code, body)
 	}
 }
 

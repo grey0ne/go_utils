@@ -1,0 +1,23 @@
+<section class="page narrow tokenpage">
+  <p><a href="{{.List}}">← {{.T.title}}</a></p>
+  <h1>{{.T.new_title}}</h1>
+  <p>{{.T.acts_as_you}}</p>
+  <form method="post" action="{{.List}}" class="form card">
+    {{with .Error}}<div class="form-error" role="alert">{{.}}</div>{{end}}
+    <label class="field"><span>{{.T.name}}</span><input name="name" value="{{.Name}}" required maxlength="100" placeholder="{{.T.name_placeholder}}" autocomplete="off" autofocus></label>
+    <fieldset class="choice"><legend>{{.T.access}}</legend>
+      <label class="checkbox"><input type="radio" name="access" value="read"{{if eq .Access "read"}} checked{{end}}><span>{{.T.access_read}} — <span class="muted">{{.T.access_read_hint}}</span></span></label>
+      <label class="checkbox"><input type="radio" name="access" value="custom"{{if eq .Access "custom"}} checked{{end}}><span>{{.T.access_custom}} — <span class="muted">{{.T.access_custom_hint}}</span></span></label>
+    </fieldset>
+    <div class="token-ops">
+      <fieldset class="choice">
+        <label class="checkbox"><input type="checkbox" name="op" value="read"{{if .ReadChecked}} checked{{end}}><span>{{.T.op_read}}</span></label>
+      </fieldset>
+      {{range .Groups}}<fieldset class="choice token-group"><legend>{{.Title}}</legend>
+        {{range .Ops}}<label class="checkbox"><input type="checkbox" name="op" value="{{.Name}}"{{if .Checked}} checked{{end}}><span><code>{{.Name}}</code>{{with .Title}} {{.}}{{end}} <span class="muted">· {{if .Read}}{{$.T.op_reads}}{{else}}{{$.T.op_changes}}{{end}}</span></span></label>
+        {{end}}
+      </fieldset>{{end}}
+    </div>
+    <div class="form-actions"><button class="button primary">{{.T.create}}</button><a class="button" href="{{.List}}">{{.T.cancel}}</a></div>
+  </form>
+</section>

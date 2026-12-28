@@ -294,6 +294,26 @@ func (s *Store) List(ctx context.Context, owner string) ([]Token, error) {
 	})
 }
 
+// Get returns the owner's token (of the scope, when scoped); ErrNotFound for another owner's or an
+// unknown id.
+func (s *Store) Get(ctx context.Context, owner, id string) (Token, error) {
+	cond, args, err := s.where(owner)
+	if err != nil {
+		return Token{}, err
+	}
+	var t Token
+	var perms []string
+	err = db.QueryRow(ctx, s.pool, "apitoken.get", `SELECT id::text, name, created_at, last_used_at, `+s.perms()+` FROM `+s.table+`
+		WHERE `+cond+` AND id::text = $`+strconv.Itoa(len(args)+1), append(args, id)...).Scan(&t.ID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &perms)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Token{}, ErrNotFound
+	}
+	if len(perms) > 0 {
+		t.Permissions = perms
+	}
+	return t, err
+}
+
 // Revoke deletes the owner's token; ErrNotFound for another owner's or an unknown id.
 func (s *Store) Revoke(ctx context.Context, owner, id string) error {
 	cond, args, err := s.where(owner)

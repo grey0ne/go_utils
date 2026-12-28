@@ -62,7 +62,8 @@ func TestHTTP(t *testing.T) {
 			t.Errorf("missing %s", want)
 		}
 	}
-	if strings.Contains(out, "123") || strings.Contains(out, "/things/1") {
+	// The labels only: a duration's digits may hold "123" too.
+	if strings.Contains(out, "/nowhere") || strings.Contains(out, `"/things/1"`) || strings.Contains(out, `"/things/2"`) {
 		t.Errorf("raw paths in labels:\n%s", out)
 	}
 }

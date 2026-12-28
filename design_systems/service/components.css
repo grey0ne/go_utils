@@ -131,14 +131,23 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
 .langs a, .langs .link { color: var(--muted); text-transform: uppercase; }
 .langs [aria-current] { color: var(--text); font-weight: 600; }
 
+/* ---- a record's values read-only: dl.props (a label and its value per row) ---- */
+dl.props { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-4); }
+dl.props dt { color: var(--muted); }
+dl.props dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { dl.props { grid-template-columns: 1fr; gap: 0; } dl.props dd { margin-bottom: var(--space-2); } }
+
 /* ---- the tokens of agents (every project's "Access for agents" page) ---- */
 .tokens { margin: 0; padding: 0; list-style: none; }
 .tokens li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .tokens li form { margin: 0 0 0 auto; }
 .token-new { border-left: 4px solid var(--success); }
 .token-new pre { user-select: all; } /* the token, copied whole */
-.token-ops .token-group { margin-top: var(--space-3); } /* a section of the permissions */
+.token-group { margin-top: var(--space-3); } /* a section of the permissions (the form, a token's page) */
 .token-ops .token-group legend { color: var(--text); font-weight: 600; }
+.token-group h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
+.token-group ul { margin: 0; padding-left: var(--space-4); }
+.tokenpage > form:last-child { margin-top: var(--space-4); }
 
 /* ---- htmx: the indicator and the error toast (go_utils httpx.HTMXErrors, element #htmx-error) ---- */
 .htmx-indicator { display: none; }

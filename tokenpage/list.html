@@ -1,0 +1,16 @@
+<section class="page narrow tokenpage">
+  <div class="page-head">
+    <h1>{{.T.title}}</h1>
+    <a class="button primary" href="{{.List}}/new">{{.T.new}}</a>
+  </div>
+  {{with .Intro}}<p>{{.}}</p>{{end}}
+  <p>{{.T.acts_as_you}}</p>
+
+  {{if .Tokens}}<ul class="tokens">{{range .Tokens}}<li>
+    <a href="{{$.List}}/{{.ID}}"><strong>{{.Name}}</strong></a>
+    <span class="muted">{{.Access}} · {{$.T.created_on}} {{.Created}} · {{.Used}}</span>
+  </li>{{end}}</ul>{{else}}<p class="muted">{{.T.none}}</p>{{end}}
+  {{if .MCPURL}}<p class="muted">{{.T.mcp_address}} <code>{{.MCPURL}}</code></p>{{end}}
+  {{if .SpecURL}}<p class="muted">{{.T.api_address}} <code>{{.APIURL}}</code> · <a href="{{.SpecURL}}">OpenAPI</a></p>{{end}}
+  {{.Extra}}
+</section>
