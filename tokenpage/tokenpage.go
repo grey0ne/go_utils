@@ -16,6 +16,12 @@
 // only its SHA-256 is stored. The forms post to the page's own path, so a path with a language
 // prefix (/en/tokens) works as it is. Every request needs the project's session: Caller gives the
 // store (Scoped to the session's organization when the tokens have a scope) and the owner.
+//
+// Every token is limited (apitoken permissions; the store needs a PermissionsColumn): the form
+// chooses its access — reading only, or the chosen operations of Ops (the project's apix.Set) and
+// More (surfaces of the project's own, e.g. /v1) — so that an agent gets only what it needs (the
+// knowledge base read only, a triage agent the requests and their triage mark). There is no token
+// of the owner's full access.
 package tokenpage
 
 import (
@@ -30,6 +36,7 @@ import (
 	"time"
 
 	"github.com/grey0ne/go_utils/apitoken"
+	"github.com/grey0ne/go_utils/apix"
 )
 
 // Page is a project's tokens page.
@@ -61,8 +68,13 @@ type Page struct {
 	// own format or time zone.
 	Date func(r *http.Request, t time.Time) template.HTML
 	// T translates the project's texts (Intro) for the request (nil: as written).
-	T   func(r *http.Request, text string) string
-	Log *slog.Logger
+	T func(r *http.Request, text string) string
+	// Ops: the operations a token may be given (the set of the MCP endpoint and the API; required).
+	Ops *apix.Set
+	// More: permissions of the project's own surfaces besides Ops (Agent Platform's /v1), checked by
+	// the project with apitoken.Permits.
+	More []Permission
+	Log  *slog.Logger
 }
 
 //go:embed page.html
@@ -73,8 +85,8 @@ var tmpl = template.Must(template.New("page.html").ParseFS(files, "page.html"))
 // Routes mounts the page on the mux at path: GET and POST path, POST path/{id}/delete, each
 // through wrap (the project's session requirement; nil: none).
 func (p *Page) Routes(mux *http.ServeMux, path string, wrap func(http.Handler) http.Handler) {
-	if p.Caller == nil || p.Render == nil {
-		panic("tokenpage: Caller and Render are required")
+	if p.Caller == nil || p.Render == nil || p.Ops == nil {
+		panic("tokenpage: Caller, Render and Ops are required")
 	}
 	if wrap == nil {
 		wrap = func(h http.Handler) http.Handler { return h }
@@ -100,15 +112,36 @@ type view struct {
 	Name    string
 	Error   string
 	Extra   template.HTML
+	// Limits: the form chooses the access (Ops and a store with permissions); Access is the choice
+	// (full, read, custom), Ops the operations to choose from.
+	Limits      bool
+	Access      string
+	Ops         []opView
+	ReadChecked bool
+	// chosen: the ticked operations of a refused form.
+	chosen []string
 }
 
 type tokenView struct {
-	ID, Name, Confirm string
-	Created, Used     template.HTML
+	ID, Name, Confirm, Access string
+	Created, Used             template.HTML
 }
 
 type created struct {
-	Name, Title, Secret, Command string
+	Name, Title, Secret, Command, Access string
+}
+
+// Permission: a permission of More.
+type Permission struct {
+	Name  string // snake_case, as an operation's
+	Title string // what it gives, in the page's language (through T)
+	Read  bool   // it changes nothing: included in "read only"
+}
+
+type opView struct {
+	Name, Title string
+	Read        bool
+	Checked     bool
 }
 
 // Show is the page.
@@ -122,25 +155,38 @@ func (p *Page) ShowStatus(w http.ResponseWriter, r *http.Request, status int) {
 	p.render(w, r, status, view{})
 }
 
-// Create issues a token named by the form's name and shows it once.
+// Create issues a token named by the form's name, with the chosen access, and shows it once.
 func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 	store, owner := p.Caller(r)
 	t := messages[p.lang(r)]
-	secret, tok, err := store.Create(r.Context(), owner, r.PostFormValue("name"))
+	_ = r.ParseForm() // a malformed body: an empty form, refused below
+	if !store.HasPermissions() {
+		p.fail(w, r, errors.New("tokenpage: the store has no PermissionsColumn"))
+		return
+	}
+	perms, access, ok := p.permissions(r)
+	again := view{Name: strings.Join(strings.Fields(r.PostFormValue("name")), " "), Access: access, chosen: r.PostForm["op"]}
+	if !ok {
+		again.Error = t["ops_required"]
+		p.render(w, r, http.StatusUnprocessableEntity, again)
+		return
+	}
+	secret, tok, err := store.CreateWith(r.Context(), owner, r.PostFormValue("name"), perms)
 	switch {
 	case errors.Is(err, apitoken.ErrNameRequired):
-		p.render(w, r, http.StatusUnprocessableEntity, view{Error: t["name_required"]})
+		again.Error = t["name_required"]
+		p.render(w, r, http.StatusUnprocessableEntity, again)
 		return
 	case errors.Is(err, apitoken.ErrNameTooLong):
-		name, _ := apitoken.NormalizeName(r.PostFormValue("name"))
-		p.render(w, r, http.StatusUnprocessableEntity, view{Name: name, Error: t["name_too_long"]})
+		again.Error = t["name_too_long"]
+		p.render(w, r, http.StatusUnprocessableEntity, again)
 		return
 	case err != nil:
 		p.fail(w, r, err)
 		return
 	}
-	p.log().Info("api token created", "owner", owner, "token", tok.ID)
-	v := view{New: &created{Name: tok.Name, Secret: secret}}
+	p.log().Info("api token created", "owner", owner, "token", tok.ID, "permissions", strings.Join(tok.Permissions, ","))
+	v := view{New: &created{Name: tok.Name, Secret: secret, Access: accessText(t, tok.Permissions)}}
 	if p.MCPURL != "" {
 		v.New.Command = ClaudeCommand(p.Name, p.MCPURL, secret)
 	}
@@ -162,6 +208,46 @@ func (p *Page) Revoke(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, p.page(r), http.StatusSeeOther)
 }
 
+// permissions of the form: access read, or custom (the ticked operations and "read"; none ticked:
+// not ok). Names that are not of Ops or More are dropped.
+func (p *Page) permissions(r *http.Request) (apitoken.Permissions, string, bool) {
+	known := map[string]bool{apitoken.Read: true}
+	for _, m := range p.Ops.Metas() {
+		known[m.Name] = true
+	}
+	for _, m := range p.More {
+		known[m.Name] = true
+	}
+	var ops apitoken.Permissions
+	for _, o := range r.PostForm["op"] {
+		if known[o] {
+			ops = append(ops, o)
+		}
+	}
+	if r.PostFormValue("access") == "custom" {
+		return ops, "custom", len(ops) > 0
+	}
+	return apitoken.Permissions{apitoken.Read}, "read", true
+}
+
+// accessText: what the token may do, for the list.
+func accessText(t map[string]string, perms apitoken.Permissions) string {
+	switch {
+	case len(perms) == 0:
+		return t["access_none"]
+	case len(perms) == 1 && perms[0] == apitoken.Read:
+		return t["access_read"]
+	}
+	names := make([]string, len(perms))
+	for i, e := range perms {
+		names[i] = e
+		if e == apitoken.Read {
+			names[i] = t["op_read"]
+		}
+	}
+	return t["access_ops"] + " " + strings.Join(names, ", ")
+}
+
 func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, v view) {
 	store, owner := p.Caller(r)
 	tokens, err := store.List(r.Context(), owner)
@@ -178,13 +264,30 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, v view
 		v.SpecURL = v.APIURL + "/openapi.json"
 	}
 	for _, t := range tokens {
-		tv := tokenView{ID: t.ID, Name: t.Name, Created: p.date(r, lang, t.CreatedAt),
+		tv := tokenView{ID: t.ID, Name: t.Name, Created: p.date(r, lang, t.CreatedAt), Access: accessText(v.T, t.Permissions),
 			Used: template.HTML(template.HTMLEscapeString(v.T["unused"])), Confirm: strings.ReplaceAll(v.T["revoke_confirm"], "{name}", t.Name)}
 		if t.LastUsedAt != nil {
 			used := strings.ReplaceAll(template.HTMLEscapeString(v.T["used"]), "{date}", string(p.date(r, lang, *t.LastUsedAt)))
 			tv.Used = template.HTML(used)
 		}
 		v.Tokens = append(v.Tokens, tv)
+	}
+	v.Limits = true
+	{
+		if v.Access == "" {
+			v.Access = "read"
+		}
+		chosen := map[string]bool{}
+		for _, o := range v.chosen {
+			chosen[o] = true
+		}
+		for _, m := range p.Ops.Metas() {
+			v.Ops = append(v.Ops, opView{Name: m.Name, Title: m.Title, Read: m.Kind == apix.Read, Checked: chosen[m.Name]})
+		}
+		for _, m := range p.More {
+			v.Ops = append(v.Ops, opView{Name: m.Name, Title: p.tr(r, m.Title), Read: m.Read, Checked: chosen[m.Name]})
+		}
+		v.ReadChecked = chosen[apitoken.Read]
 	}
 	if v.New != nil {
 		v.New.Title = strings.ReplaceAll(v.T["created_title"], "{name}", v.New.Name)

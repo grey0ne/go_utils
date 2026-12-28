@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/grey0ne/go_utils/apitoken"
+	"github.com/grey0ne/go_utils/apix"
 	"github.com/grey0ne/go_utils/dbtest"
 	"github.com/grey0ne/go_utils/tokenpage"
 )
@@ -25,12 +26,22 @@ CREATE TABLE api_tokens (
     token_hash bytea NOT NULL UNIQUE,
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz
+);
+CREATE TABLE limited_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL,
+    name text NOT NULL,
+    token_hash bytea NOT NULL UNIQUE,
+    permissions text[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
 );`)}}
 
 func TestPage(t *testing.T) {
 	ctx := context.Background()
-	store := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "test_"})
+	store := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "test_", Table: "limited_tokens", PermissionsColumn: "permissions"})
 	page := &tokenpage.Page{
+		Ops:  &apix.Set{Ops: []apix.Operation{apix.NewOp("list_notes", apix.Read, "Lists.", func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil })}},
 		Name: "test", MCPURL: "https://test.example/mcp", APIURL: "https://test.example/api",
 		Intro: "intro text",
 		// The user is the X-User header (the project's session in real life).
@@ -110,5 +121,66 @@ func TestPage(t *testing.T) {
 	}
 	if _, err := store.Owner(ctx, secret); err == nil {
 		t.Error("the revoked token still works")
+	}
+}
+
+// TestAccess: with Ops and a store with permissions the form limits a token.
+func TestAccess(t *testing.T) {
+	ctx := context.Background()
+	store := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "test_", Table: "limited_tokens", PermissionsColumn: "permissions"})
+	noop := func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil }
+	page := &tokenpage.Page{
+		Name: "test", MCPURL: "https://test.example/mcp",
+		Caller: func(r *http.Request) (*apitoken.Store, string) { return store, "ann" },
+		Render: func(w http.ResponseWriter, r *http.Request, status int, title string, body template.HTML) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, string(body))
+		},
+		Ops:  &apix.Set{Ops: []apix.Operation{apix.NewOp("list_notes", apix.Read, "Lists.", noop), apix.NewOp("add_note", apix.Add, "Adds.", noop)}},
+		More: []tokenpage.Permission{{Name: "chat_completions", Title: "the API /v1"}},
+	}
+	mux := http.NewServeMux()
+	page.Routes(mux, "/tokens", nil)
+	post := func(form url.Values) (int, string) {
+		req := httptest.NewRequest("POST", "/tokens", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens", nil))
+	if body := w.Body.String(); !strings.Contains(body, `name="access" value="read" checked`) || !strings.Contains(body, `value="add_note"`) ||
+		!strings.Contains(body, `value="chat_completions"`) || strings.Contains(body, `value="full"`) {
+		t.Fatalf("form: %s", body)
+	}
+	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		// Reading only is the default; ticked operations count only with "custom".
+		{url.Values{"name": {"plain"}}, "read"},
+		{url.Values{"name": {"reader"}, "access": {"read"}, "op": {"add_note"}}, "read"},
+		{url.Values{"name": {"adder"}, "access": {"custom"}, "op": {"add_note", "unknown", "read"}}, "read,add_note"},
+		{url.Values{"name": {"v1"}, "access": {"custom"}, "op": {"chat_completions"}}, "chat_completions"},
+	} {
+		code, body := post(c.form)
+		s := secret.FindString(body)
+		if code != 200 || s == "" {
+			t.Fatalf("%v: %d %s", c.form, code, body)
+		}
+		id, err := store.Identify(ctx, s)
+		if err != nil || strings.Join(id.Permissions, ",") != c.want {
+			t.Errorf("%v: %v %v", c.form, id.Permissions, err)
+		}
+	}
+	if code, body := post(url.Values{"name": {"none"}, "access": {"custom"}}); code != 422 || !strings.Contains(body, "Отметьте операции") || !strings.Contains(body, `value="none"`) {
+		t.Errorf("custom without operations: %d %s", code, body)
+	}
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens", nil))
+	if body := w.Body.String(); !strings.Contains(body, "· только чтение") || !strings.Contains(body, "· операции: все операции чтения, add_note") {
+		t.Errorf("list: %s", body)
 	}
 }

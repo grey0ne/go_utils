@@ -291,9 +291,23 @@ func (s *Set) Metas() []Meta {
 	return s.metas
 }
 
+// Names of the operations, in their order: a token allowed all of them (tests; the migration
+// that limited the older tokens lists them).
+func (s *Set) Names() apitoken.Permissions {
+	var out apitoken.Permissions
+	for _, m := range s.Metas() {
+		out = append(out, m.Name)
+	}
+	return out
+}
+
 // Run authorizes the call and runs the operation; the error is mapped (Errors) but may still be
-// a plain one (internal).
+// a plain one (internal). A token limited to other operations (apitoken.Permissions) is refused
+// (403) before Authorize.
 func (s *Set) Run(ctx context.Context, op Operation, input json.RawMessage) (any, error) {
+	if err := Permitted(ctx, op.Meta()); err != nil {
+		return nil, err
+	}
 	if s.Authorize != nil {
 		var err error
 		if ctx, err = s.Authorize(ctx); err != nil {
@@ -318,6 +332,25 @@ func (s *Set) mapError(err error) error {
 		}
 	}
 	return err
+}
+
+// Allowed: the caller's token (apitoken.PermissionsFrom) allows the operation; always for a caller
+// without a limit (a session).
+func Allowed(ctx context.Context, m Meta) bool {
+	return apitoken.Permits(ctx, m.Name, m.Kind == Read)
+}
+
+// Permitted: nil when Allowed, else the 403 that names the operation.
+func Permitted(ctx context.Context, m Meta) error {
+	if Allowed(ctx, m) {
+		return nil
+	}
+	p, _ := apitoken.PermissionsFrom(ctx)
+	has := strings.Join(p, ", ")
+	if has == "" {
+		has = "none"
+	}
+	return Forbidden("the token does not allow " + m.Name + " (its permissions: " + has + "); issue a token that allows it")
 }
 
 // Owner of the call: the owner of the token (apitoken) or of the session (the project's API

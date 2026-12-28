@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 
+	"github.com/grey0ne/go_utils/apitoken"
 	"github.com/grey0ne/go_utils/apix"
 	"github.com/grey0ne/go_utils/apix/apitest"
 )
@@ -369,5 +371,54 @@ func TestSchemaForAndCookie(t *testing.T) {
 	set.Register(mux, apix.HTTP{Auth: auth, Realm: "app"})
 	if w := apitest.Request(t, mux, "POST", "/api/tree", "", map[string]any{}); w.Header().Get("WWW-Authenticate") != `Bearer realm="app"` {
 		t.Errorf("realm: %v", w.Header())
+	}
+}
+
+// TestPermissions: a token limited by its permissions (the authenticator's Restrict) runs only
+// what they allow, in the API and in Run; a session or a full token runs everything.
+func TestPermissions(t *testing.T) {
+	limited := map[string]apitoken.Permissions{"reader": {apitoken.Read}, "creator": {"create_task"}, "none": {}}
+	mux := http.NewServeMux()
+	testSet(t).Register(mux, apix.HTTP{Prefix: "/api/", Auth: func(r *http.Request) (string, string, error) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		apix.Restrict(r, limited[token])
+		return "alice", "", nil
+	}})
+	call := func(token, method, path, body string) int {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code == 403 && !strings.Contains(w.Body.String(), "the token does not allow") {
+			t.Errorf("%s %s: %s", method, path, w.Body)
+		}
+		return w.Code
+	}
+	for _, c := range []struct {
+		token, method, path string
+		want                int
+	}{
+		{"full", "GET", "/api/tasks/1", 200}, {"full", "POST", "/api/tasks", 201},
+		{"reader", "GET", "/api/tasks/1", 200}, {"reader", "GET", "/api/files/a", 200}, {"reader", "POST", "/api/tasks", 403},
+		{"reader", "DELETE", "/api/tasks/1", 403},
+		{"creator", "POST", "/api/tasks", 201}, {"creator", "GET", "/api/tasks/1", 403}, {"creator", "GET", "/api/files/a", 403},
+		{"none", "GET", "/api/tasks/1", 403},
+	} {
+		body := ""
+		if c.method == "POST" {
+			body = `{"title": "x"}`
+		}
+		if got := call(c.token, c.method, c.path, body); got != c.want {
+			t.Errorf("%s %s %s: %d, want %d", c.token, c.method, c.path, got, c.want)
+		}
+	}
+	set := testSet(t)
+	ctx := apitoken.WithPermissions(apix.WithCaller(context.Background(), "alice", ""), apitoken.Permissions{apitoken.Read})
+	if _, err := set.Run(ctx, set.Ops[2], json.RawMessage(`{"title": "x"}`)); apix.AsError(err) == nil || apix.AsError(err).Status != 403 {
+		t.Errorf("run: %v", err)
+	}
+	if _, err := set.Run(ctx, set.Ops[0], json.RawMessage(`{"id": "1"}`)); err != nil {
+		t.Errorf("run a read: %v", err)
 	}
 }

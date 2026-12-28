@@ -77,6 +77,10 @@ func Handler(o Options) http.Handler {
 			return nil
 		}
 		scope := apitoken.ScopeFrom(r.Context())
+		perms, limited := apitoken.PermissionsFrom(r.Context())
+		if limited && perms == nil {
+			perms = apitoken.Permissions{}
+		}
 		s := mcp.NewServer(&mcp.Implementation{Name: o.Name, Version: o.Version}, &mcp.ServerOptions{Instructions: o.Instructions})
 		if o.Set != nil && o.Set.Authorize != nil {
 			if _, err := o.Set.Authorize(r.Context()); err != nil {
@@ -87,7 +91,7 @@ func Handler(o Options) http.Handler {
 			}
 		}
 		if o.Set != nil {
-			addOperations(s, o.Set, owner, scope, log)
+			addOperations(s, o.Set, owner, scope, perms, log)
 		}
 		if o.ScopedTools != nil {
 			o.ScopedTools(s, owner, scope)
@@ -113,10 +117,11 @@ func withoutDeadlines(h http.Handler) http.Handler {
 	})
 }
 
-// addOperations registers the set's operations (not its Raw routes) as tools of the caller.
-func addOperations(s *mcp.Server, set *apix.Set, owner, scope string, log *slog.Logger) {
+// addOperations registers the set's operations (not its Raw routes) as tools of the caller: those
+// the token's permissions allow.
+func addOperations(s *mcp.Server, set *apix.Set, owner, scope string, perms apitoken.Permissions, log *slog.Logger) {
 	for i, m := range set.Metas() {
-		if m.Handler != nil {
+		if m.Handler != nil || perms != nil && !perms.Allows(m.Name, m.Kind == apix.Read) {
 			continue
 		}
 		op := set.Ops[i]
@@ -127,7 +132,7 @@ func addOperations(s *mcp.Server, set *apix.Set, owner, scope string, log *slog.
 		}
 		name := m.Name
 		s.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-			out, err := set.Run(apix.WithCaller(ctx, owner, scope), op, req.Params.Arguments)
+			out, err := set.Run(apitoken.WithPermissions(apix.WithCaller(ctx, owner, scope), perms), op, req.Params.Arguments)
 			if err != nil {
 				return errorResult(name, err, log), nil
 			}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/grey0ne/go_utils/apitoken"
+	"github.com/grey0ne/go_utils/apix"
 	"github.com/grey0ne/go_utils/dbtest"
 )
 
@@ -22,6 +24,15 @@ CREATE TABLE api_tokens (
     user_id text NOT NULL,
     name text NOT NULL,
     token_hash bytea NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+);
+CREATE TABLE limited_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id text NOT NULL,
+    name text NOT NULL,
+    token_hash bytea NOT NULL UNIQUE,
+    permissions text[] NOT NULL DEFAULT '{}',
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz
 );
@@ -183,5 +194,60 @@ func TestWithoutDeadlines(t *testing.T) {
 		if got := err == nil && strings.Contains(string(body), "late"); got != tc.whole {
 			t.Fatalf("whole response %v (err %v, body %q), want %v", got, err, body, tc.whole)
 		}
+	}
+}
+
+type PermIn struct {
+	Text string `json:"text"`
+}
+
+// TestPermissions: a limited token lists and calls only the operations its permissions allow.
+func TestPermissions(t *testing.T) {
+	ctx := context.Background()
+	tokens := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "t_", Table: "limited_tokens", PermissionsColumn: "permissions"})
+	noop := func(context.Context, PermIn) (WhoamiOut, error) { return WhoamiOut{Owner: "x"}, nil }
+	set := &apix.Set{Ops: []apix.Operation{
+		apix.NewOp("read_notes", apix.Read, "Reads.", noop),
+		apix.NewOp("add_note", apix.Add, "Adds.", noop),
+		apix.NewOp("delete_note", apix.Destructive, "Deletes.", noop),
+	}}
+	srv := httptest.NewServer(Handler(Options{Name: "test", Tokens: tokens, Set: set}))
+	defer srv.Close()
+	for _, c := range []struct {
+		perms apitoken.Permissions
+		want  string
+	}{
+		{apitoken.Permissions{"read", "add_note", "delete_note"}, "add_note delete_note read_notes"},
+		{apitoken.Permissions{apitoken.Read}, "read_notes"},
+		{apitoken.Permissions{"add_note", "read"}, "add_note read_notes"},
+	} {
+		secret, _, err := tokens.CreateWith(ctx, "alice", "agent", c.perms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearer(secret)}, MaxRetries: -1, DisableStandaloneSSE: true,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range list.Tools {
+			names = append(names, tool.Name)
+		}
+		slices.Sort(names)
+		if got := strings.Join(names, " "); got != c.want {
+			t.Errorf("%v: tools %s, want %s", c.perms, got, c.want)
+		}
+		allowed := strings.Contains(c.want, "delete_note")
+		if res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "delete_note", Arguments: map[string]any{"text": "a"}}); allowed && (err != nil || res.IsError) ||
+			!allowed && err == nil && !res.IsError {
+			t.Errorf("%v: delete: %v %+v", c.perms, err, res)
+		}
+		cs.Close()
 	}
 }

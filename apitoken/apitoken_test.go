@@ -32,6 +32,15 @@ CREATE TABLE agent_tokens (
     created_at timestamptz NOT NULL DEFAULT now(),
     last_used_at timestamptz
 );
+CREATE TABLE limited_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    name text NOT NULL,
+    token_hash bytea NOT NULL UNIQUE,
+    permissions text[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+);
 CREATE TABLE org_tokens (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -222,5 +231,78 @@ func TestScopes(t *testing.T) {
 	}
 	if _, err := s.Identify(ctx, secretA); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoked: %v", err)
+	}
+}
+
+func TestPermissions(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.Pool(t, migrations)
+	var alice string
+	if err := pool.QueryRow(ctx, `INSERT INTO users DEFAULT VALUES RETURNING id::text`).Scan(&alice); err != nil {
+		t.Fatal(err)
+	}
+	s := New(pool, Options{Prefix: "test_", Table: "limited_tokens", PermissionsColumn: "permissions"})
+	if !s.HasPermissions() || New(pool, Options{Prefix: "x_"}).HasPermissions() {
+		t.Fatal("HasPermissions")
+	}
+	secret, tok, err := s.CreateWith(ctx, alice, "triage", Permissions{"set_request_triaged", " list_requests", Read, "list_requests"})
+	if err != nil || strings.Join(tok.Permissions, ",") != "read,list_requests,set_request_triaged" {
+		t.Fatalf("create: %+v %v", tok, err)
+	}
+	// No token of the full access: Create (no permissions) is refused.
+	if _, _, err := s.Create(ctx, alice, "laptop"); !errors.Is(err, ErrPermissions) {
+		t.Fatalf("full: %v", err)
+	}
+	id, err := s.Identify(ctx, secret)
+	if err != nil || id.Owner != alice || !id.Limited || strings.Join(id.Permissions, ",") != "read,list_requests,set_request_triaged" {
+		t.Fatalf("identify: %+v %v", id, err)
+	}
+	if !id.Permissions.Allows("get_request", true) || !id.Permissions.Allows("set_request_triaged", false) || id.Permissions.Allows("set_request_status", false) {
+		t.Error("allows")
+	}
+	// A token issued before the permissions (none in its row) may do nothing.
+	empty, _, err := s.CreateWith(ctx, alice, "old", Permissions{Read})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE limited_tokens SET permissions = '{}' WHERE name = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := s.Identify(ctx, empty); err != nil || !id.Limited || id.Limit() == nil || len(id.Limit()) != 0 || id.Permissions.Allows("get_request", true) {
+		t.Fatalf("empty: %+v %v", id, err)
+	}
+	list, err := s.List(ctx, alice)
+	if err != nil || len(list) != 2 || len(list[0].Permissions) != 0 || len(list[1].Permissions) != 3 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	// Another store's tokens (no column) are not limited.
+	plain := New(pool, Options{Prefix: "test_"})
+	ps, _, err := plain.Create(ctx, alice, "device")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err := plain.Identify(ctx, ps); err != nil || id.Limited || id.Limit() != nil {
+		t.Fatalf("plain: %+v %v", id, err)
+	}
+	if !Permits(context.Background(), "x", false) || Permits(WithPermissions(context.Background(), Permissions{}), "x", true) {
+		t.Error("permits")
+	}
+	for _, bad := range []Permissions{{"Bad"}, {"a b"}, {""}, make(Permissions, MaxPermissions+1)} {
+		if _, _, err := s.CreateWith(ctx, alice, "x", bad); !errors.Is(err, ErrPermissions) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	// A store without the column issues only full tokens.
+	if _, _, err := New(pool, Options{Prefix: "test_"}).CreateWith(ctx, alice, "x", Permissions{Read}); !errors.Is(err, ErrPermissions) {
+		t.Errorf("no column: %v", err)
+	}
+	// Require puts them into the context.
+	var got Permissions
+	h := s.Require("test", "hint", nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got, _ = PermissionsFrom(r.Context()) }))
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("Authorization", "Bearer "+secret)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if len(got) != 3 {
+		t.Errorf("require: %v", got)
 	}
 }

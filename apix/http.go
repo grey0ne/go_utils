@@ -23,7 +23,19 @@ import (
 // credentials; an error refuses the request, an *Error with its status, e.g. Unauthorized).
 type Authenticator func(r *http.Request) (owner, scope string, err error)
 
-// Tokens authenticates the bearer token of an apitoken store (the same tokens as mcpx's).
+type permissionsKey struct{}
+
+// Restrict records the permissions of the request's credentials (an Authenticator calls it; Tokens
+// does): the route then runs only the operations they allow (nil: no limit; empty: none). Outside a
+// route it does nothing.
+func Restrict(r *http.Request, p apitoken.Permissions) {
+	if l, ok := r.Context().Value(permissionsKey{}).(*apitoken.Permissions); ok {
+		*l = p
+	}
+}
+
+// Tokens authenticates the bearer token of an apitoken store (the same tokens as mcpx's), limited
+// to the token's permissions.
 func Tokens(store *apitoken.Store) Authenticator {
 	return func(r *http.Request) (string, string, error) {
 		token := apitoken.Bearer(r)
@@ -36,6 +48,7 @@ func Tokens(store *apitoken.Store) Authenticator {
 		} else if err != nil {
 			return "", "", err
 		}
+		Restrict(r, id.Limit())
 		return id.Owner, id.Scope, nil
 	}
 }
@@ -157,6 +170,8 @@ func (s *Set) route(op Operation, m Meta, h HTTP) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), requestKey{}, r)
 		if h.Auth != nil {
+			var limit apitoken.Permissions
+			r = r.WithContext(context.WithValue(r.Context(), permissionsKey{}, &limit))
 			owner, scope, err := h.Auth(r)
 			if err != nil {
 				if e := AsError(err); e != nil && e.Status == http.StatusUnauthorized && h.Hint != "" {
@@ -165,7 +180,7 @@ func (s *Set) route(op Operation, m Meta, h HTTP) http.Handler {
 				fail(err)
 				return
 			}
-			ctx = WithCaller(ctx, owner, scope)
+			ctx = apitoken.WithPermissions(WithCaller(ctx, owner, scope), limit)
 		}
 		if Owner(ctx) == "" && !m.Public {
 			msg := "credentials are required"
@@ -176,6 +191,10 @@ func (s *Set) route(op Operation, m Meta, h HTTP) http.Handler {
 			return
 		}
 		if m.Handler != nil {
+			if err := Permitted(ctx, m); err != nil {
+				fail(err)
+				return
+			}
 			if s.Authorize != nil {
 				var err error
 				if ctx, err = s.Authorize(ctx); err != nil {

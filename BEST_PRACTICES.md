@@ -125,6 +125,19 @@ taken for an undeployed one this way).
 - The JSON API and MCP: `apix.Forbidden` (403, `{"error":"forbidden","message":…}`) for an
   operation of a role, `ErrNotFound` for another's record.
 
+### An agent gets a token of only what it needs
+
+Every personal access token is **limited** to the operations it was issued for — there is no token of
+the owner's full access: the knowledge base read only, a triage agent the requests and their triage
+mark, Claude Code on the laptop the operations it uses. A prompt injected into the data the agent reads (a request, a mail, a
+page) then cannot make it do more than its token allows, whatever the owner may do.
+
+- Every project with personal tokens has `apitoken.Options.PermissionsColumn` and `tokenpage.Page.Ops`
+  (the go_utils README, "Operations"); the migration adding the column gave the older tokens every
+  operation of then.
+- A new operation is in no existing token: the owner issues a token that allows it.
+- Name the token after the agent and its job ("ap: разбор обращений") so that its list says who uses it.
+
 ## Fakes of external services
 
 A project that talks to an outside service (an OAuth provider, Google's or Yandex's APIs, Strava,
