@@ -88,6 +88,17 @@ func (p *Page) Routes(mux *http.ServeMux, path string, wrap func(http.Handler) h
 	if p.Caller == nil || p.Render == nil || p.Ops == nil {
 		panic("tokenpage: Caller, Render and Ops are required")
 	}
+	// Every permission is listed in its section: one without a group is a declaration's mistake.
+	for _, m := range p.Ops.Metas() {
+		if m.Group == "" {
+			panic("tokenpage: operation " + m.Name + " has no Group (apix.Op.Group or apix.Group)")
+		}
+	}
+	for _, m := range p.More {
+		if m.Group == "" {
+			panic("tokenpage: permission " + m.Name + " has no Group")
+		}
+	}
 	if wrap == nil {
 		wrap = func(h http.Handler) http.Handler { return h }
 	}
@@ -116,7 +127,7 @@ type view struct {
 	// (full, read, custom), Ops the operations to choose from.
 	Limits      bool
 	Access      string
-	Ops         []opView
+	Groups      []groupView
 	ReadChecked bool
 	// chosen: the ticked operations of a refused form.
 	chosen []string
@@ -135,7 +146,14 @@ type created struct {
 type Permission struct {
 	Name  string // snake_case, as an operation's
 	Title string // what it gives, in the page's language (through T)
+	Group string // its section, as an operation's Group (through T)
 	Read  bool   // it changes nothing: included in "read only"
+}
+
+// groupView: the permissions of a section, in the order declared.
+type groupView struct {
+	Title string
+	Ops   []opView
 }
 
 type opView struct {
@@ -281,11 +299,20 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, v view
 		for _, o := range v.chosen {
 			chosen[o] = true
 		}
+		at := map[string]int{}
+		add := func(group string, o opView) {
+			i, ok := at[group]
+			if !ok {
+				i, at[group] = len(v.Groups), len(v.Groups)
+				v.Groups = append(v.Groups, groupView{Title: p.tr(r, group)})
+			}
+			v.Groups[i].Ops = append(v.Groups[i].Ops, o)
+		}
 		for _, m := range p.Ops.Metas() {
-			v.Ops = append(v.Ops, opView{Name: m.Name, Title: m.Title, Read: m.Kind == apix.Read, Checked: chosen[m.Name]})
+			add(m.Group, opView{Name: m.Name, Title: m.Title, Read: m.Kind == apix.Read, Checked: chosen[m.Name]})
 		}
 		for _, m := range p.More {
-			v.Ops = append(v.Ops, opView{Name: m.Name, Title: p.tr(r, m.Title), Read: m.Read, Checked: chosen[m.Name]})
+			add(m.Group, opView{Name: m.Name, Title: p.tr(r, m.Title), Read: m.Read, Checked: chosen[m.Name]})
 		}
 		v.ReadChecked = chosen[apitoken.Read]
 	}

@@ -78,7 +78,10 @@ type Op[In, Out any] struct {
 	Title string
 	// Description: what it does, for the agent and the spec.
 	Description string
-	Kind        Kind
+	// Group: the section it belongs to ("Счета", or a catalog key the project translates): the
+	// tokens page lists the permissions by it, the spec tags it. Or Group(title, ops...).
+	Group string
+	Kind  Kind
 	// Method and Path: its route in the JSON API (ServeMux pattern syntax; a {name} of the path
 	// fills the input's field of that json name). Empty Path: MCP only.
 	Method string
@@ -102,10 +105,12 @@ type Operation interface {
 // Meta: what the surfaces need to know of an operation.
 type Meta struct {
 	Name, Title, Description string
-	Kind                     Kind
-	Method, Path             string
-	Status                   int
-	Public                   bool
+	// Group: the operation's section (Op.Group, Group).
+	Group        string
+	Kind         Kind
+	Method, Path string
+	Status       int
+	Public       bool
 	// The schemas of the input and the output (JSON Schema 2020-12, from the Go types).
 	Input, Output *jsonschema.Schema
 	// Of a Raw route: its handler and media types.
@@ -183,7 +188,7 @@ func (o Op[In, Out]) Meta() Meta {
 	if t := in.schema.Type; t != "object" {
 		panic("apix: operation " + o.Name + ": the input must be a struct")
 	}
-	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Kind: o.Kind, Method: o.Method, Path: o.Path,
+	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Kind: o.Kind, Method: o.Method, Path: o.Path,
 		Status: o.Status, Public: o.Public, Input: in.schema, Output: out.schema}
 	if m.Path != "" && m.Method == "" {
 		m.Method = "POST"
@@ -289,6 +294,29 @@ func (s *Set) Metas() []Meta {
 		}
 	})
 	return s.metas
+}
+
+// Group puts the operations into a section (their Meta's Group): the tokens page lists the
+// permissions by it, the spec tags them with it.
+//
+//	ops := append(apix.Group("Счета", listAccounts, getAccount), apix.Group("Операции", listTransactions, …)...)
+func Group(title string, ops ...Operation) []Operation {
+	out := make([]Operation, len(ops))
+	for i, op := range ops {
+		out[i] = grouped{Operation: op, group: title}
+	}
+	return out
+}
+
+type grouped struct {
+	Operation
+	group string
+}
+
+func (g grouped) Meta() Meta {
+	m := g.Operation.Meta()
+	m.Group = g.group
+	return m
 }
 
 // Names of the operations, in their order: a token allowed all of them (tests; the migration

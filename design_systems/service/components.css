@@ -137,6 +137,8 @@ a.card:hover { border-color: var(--accent); text-decoration: none; }
 .tokens li form { margin: 0 0 0 auto; }
 .token-new { border-left: 4px solid var(--success); }
 .token-new pre { user-select: all; } /* the token, copied whole */
+.token-ops .token-group { margin-top: var(--space-3); } /* a section of the permissions */
+.token-ops .token-group legend { color: var(--text); font-weight: 600; }
 
 /* ---- htmx: the indicator and the error toast (go_utils httpx.HTMXErrors, element #htmx-error) ---- */
 .htmx-indicator { display: none; }

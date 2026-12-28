@@ -350,9 +350,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // like an Op's. It is in the OpenAPI description, never an MCP tool.
 type Raw struct {
 	Name, Title, Description string
-	Kind                     Kind
-	Method, Path             string
-	Public                   bool
+	// Group: its section (Op.Group).
+	Group        string
+	Kind         Kind
+	Method, Path string
+	Public       bool
 	// The media types of the body and of the answer ("application/octet-stream"; "" none) and
 	// the answer's status (default 200), for the description.
 	RequestContent, ResponseContent string
@@ -367,7 +369,7 @@ func (o Raw) Meta() Meta {
 	if !nameRe.MatchString(o.Name) || o.Path == "" || o.Method == "" || o.Handler == nil || o.Kind < Read || o.Kind > Destructive {
 		panic("apix: raw route " + o.Name + ": a snake_case name, a Kind, a method, a path and a handler are required")
 	}
-	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Kind: o.Kind, Method: o.Method, Path: o.Path,
+	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Kind: o.Kind, Method: o.Method, Path: o.Path,
 		Status: o.Status, Public: o.Public, Handler: o.Handler, RequestContent: o.RequestContent, ResponseContent: o.ResponseContent}
 	if m.Status == 0 {
 		m.Status = 200

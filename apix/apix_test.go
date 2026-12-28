@@ -422,3 +422,17 @@ func TestPermissions(t *testing.T) {
 		t.Errorf("run a read: %v", err)
 	}
 }
+
+// TestGroups: Group puts the operations into a section, the spec tags them.
+func TestGroups(t *testing.T) {
+	noop := func(context.Context, GetIn) (Task, error) { return Task{}, nil }
+	set := &apix.Set{Ops: append(apix.Group("Tasks", apix.Op[GetIn, Task]{Name: "get_task", Kind: apix.Read, Path: "/api/tasks/{id}", Do: noop}),
+		apix.Op[GetIn, Task]{Name: "other", Kind: apix.Read, Group: "Other", Path: "/api/other/{id}", Do: noop})}
+	if m := set.Metas(); m[0].Group != "Tasks" || m[1].Group != "Other" || m[0].Name != "get_task" {
+		t.Fatalf("metas: %+v", m)
+	}
+	b, _ := json.Marshal(set.OpenAPI(apix.HTTP{Prefix: "/api/"}))
+	if !strings.Contains(string(b), `"tags":["Tasks"]`) || !strings.Contains(string(b), `"tags":["Other"]`) {
+		t.Errorf("spec: %s", b)
+	}
+}

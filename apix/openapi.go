@@ -83,6 +83,9 @@ func operationDoc(m Meta, schemes map[string]any) map[string]any {
 	if m.Description != "" {
 		op["description"] = m.Description
 	}
+	if m.Group != "" {
+		op["tags"] = []any{m.Group}
+	}
 	if len(schemes) > 0 {
 		var sec []any
 		for _, name := range []string{"bearer", "session"} {

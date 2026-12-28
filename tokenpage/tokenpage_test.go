@@ -2,6 +2,7 @@ package tokenpage_test
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"io"
 	"net/http"
@@ -41,7 +42,7 @@ func TestPage(t *testing.T) {
 	ctx := context.Background()
 	store := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "test_", Table: "limited_tokens", PermissionsColumn: "permissions"})
 	page := &tokenpage.Page{
-		Ops:  &apix.Set{Ops: []apix.Operation{apix.NewOp("list_notes", apix.Read, "Lists.", func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil })}},
+		Ops:  &apix.Set{Ops: apix.Group("Notes", apix.NewOp("list_notes", apix.Read, "Lists.", func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil }))},
 		Name: "test", MCPURL: "https://test.example/mcp", APIURL: "https://test.example/api",
 		Intro: "intro text",
 		// The user is the X-User header (the project's session in real life).
@@ -136,8 +137,10 @@ func TestAccess(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = io.WriteString(w, string(body))
 		},
-		Ops:  &apix.Set{Ops: []apix.Operation{apix.NewOp("list_notes", apix.Read, "Lists.", noop), apix.NewOp("add_note", apix.Add, "Adds.", noop)}},
-		More: []tokenpage.Permission{{Name: "chat_completions", Title: "the API /v1"}},
+		Ops: &apix.Set{Ops: append(apix.Group("Notes.group", apix.NewOp("list_notes", apix.Read, "Lists.", noop), apix.NewOp("add_note", apix.Add, "Adds.", noop)),
+			apix.Op[struct{}, struct{}]{Name: "purge", Kind: apix.Destructive, Group: "Danger", Do: noop})},
+		More: []tokenpage.Permission{{Name: "chat_completions", Title: "the API /v1", Group: "Notes.group"}},
+		T:    func(r *http.Request, s string) string { return strings.TrimSuffix(s, ".group") + " (translated)" },
 	}
 	mux := http.NewServeMux()
 	page.Routes(mux, "/tokens", nil)
@@ -152,6 +155,11 @@ func TestAccess(t *testing.T) {
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens", nil))
 	if body := w.Body.String(); !strings.Contains(body, `name="access" value="read" checked`) || !strings.Contains(body, `value="add_note"`) ||
 		!strings.Contains(body, `value="chat_completions"`) || strings.Contains(body, `value="full"`) {
+		t.Fatalf("form: %s", body)
+	}
+	// The sections in the order declared, More in its own; each listed once.
+	if body := w.Body.String(); strings.Count(body, "<legend>Notes (translated)</legend>") != 1 || strings.Count(body, "<legend>Danger (translated)</legend>") != 1 ||
+		!(strings.Index(body, `value="add_note"`) < strings.Index(body, `value="chat_completions"`) && strings.Index(body, `value="chat_completions"`) < strings.Index(body, "<legend>Danger")) {
 		t.Fatalf("form: %s", body)
 	}
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
@@ -183,4 +191,17 @@ func TestAccess(t *testing.T) {
 	if body := w.Body.String(); !strings.Contains(body, "· только чтение") || !strings.Contains(body, "· операции: все операции чтения, add_note") {
 		t.Errorf("list: %s", body)
 	}
+}
+
+// TestGroupRequired: an operation without a group stops the page at its start.
+func TestGroupRequired(t *testing.T) {
+	noop := func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil }
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "no_group") {
+			t.Fatalf("recovered: %v", r)
+		}
+	}()
+	(&tokenpage.Page{Caller: func(*http.Request) (*apitoken.Store, string) { return nil, "" },
+		Render: func(http.ResponseWriter, *http.Request, int, string, template.HTML) {},
+		Ops:    &apix.Set{Ops: []apix.Operation{apix.NewOp("no_group", apix.Read, "x", noop)}}}).Routes(http.NewServeMux(), "/tokens", nil)
 }
