@@ -252,3 +252,64 @@ func TestGroupRequired(t *testing.T) {
 		Render: func(http.ResponseWriter, *http.Request, int, string, template.HTML) {},
 		Ops:    &apix.Set{Ops: []apix.Operation{apix.NewOp("no_group", apix.Read, "x", noop)}}}).Routes(http.NewServeMux(), "/tokens", nil)
 }
+
+// TestRoles: the form offers only what the session's user may do (the operations and the
+// permissions of More of their roles), and Create drops any other a form sends.
+func TestRoles(t *testing.T) {
+	ctx := context.Background()
+	store := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "test_", Table: "limited_tokens", PermissionsColumn: "permissions"})
+	noop := func(context.Context, struct{}) (struct{}, error) { return struct{}{}, nil }
+	type user struct{ admin bool }
+	page := &tokenpage.Page{
+		Name: "test",
+		// The user is the X-User header; "root" is an administrator.
+		Caller: func(r *http.Request) (*apitoken.Store, string) { return store, r.Header.Get("X-User") },
+		Render: func(w http.ResponseWriter, r *http.Request, status int, title string, body template.HTML) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, string(body))
+		},
+		Ops: &apix.Set{
+			Ops: append(apix.Group("Notes", apix.NewOp("list_notes", apix.Read, "Lists.", noop), apix.NewOp("add_note", apix.Add, "Adds.", noop)),
+				apix.Role("admin", apix.Group("Admin", apix.NewOp("list_users", apix.Read, "Users.", noop), apix.NewOp("set_admin", apix.Change, "Grants.", noop))...)...),
+			Authorize: func(ctx context.Context) (context.Context, error) {
+				return apix.WithValue(ctx, user{admin: apix.Owner(ctx) == "root"}), nil
+			},
+			HasRole: func(ctx context.Context, role string) bool {
+				u, _ := apix.Value[user](ctx)
+				return role == "admin" && u.admin
+			},
+		},
+		More: []tokenpage.Permission{{Name: "upload_build", Group: "Admin", Role: "admin"}, {Name: "chat", Group: "Notes"}},
+	}
+	mux := http.NewServeMux()
+	page.Routes(mux, "/tokens", nil)
+	serve := func(method, path, who string, form url.Values) (int, string) {
+		req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-User", who)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w.Code, w.Body.String()
+	}
+	_, ann := serve("GET", "/tokens/new", "ann", nil)
+	if !strings.Contains(ann, `value="add_note"`) || !strings.Contains(ann, `value="chat"`) ||
+		strings.Contains(ann, `value="list_users"`) || strings.Contains(ann, `value="set_admin"`) || strings.Contains(ann, `value="upload_build"`) || strings.Contains(ann, "<legend>Admin") {
+		t.Errorf("a user's form: %s", ann)
+	}
+	_, root := serve("GET", "/tokens/new", "root", nil)
+	if !strings.Contains(root, `value="set_admin"`) || !strings.Contains(root, `value="upload_build"`) || !strings.Contains(root, `value="add_note"`) {
+		t.Errorf("an administrator's form: %s", root)
+	}
+	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
+	for _, c := range []struct{ who, want string }{{"ann", "add_note"}, {"root", "add_note,set_admin,upload_build"}} {
+		code, body := serve("POST", "/tokens", c.who, url.Values{"name": {"agent"}, "access": {"custom"}, "op": {"add_note", "set_admin", "upload_build"}})
+		id, err := store.Identify(ctx, secret.FindString(body))
+		if code != 200 || err != nil || strings.Join(id.Permissions, ",") != c.want {
+			t.Errorf("%s: %d %v %v", c.who, code, id.Permissions, err)
+		}
+	}
+	// Only operations the user may not give: none ticked.
+	if code, _ := serve("POST", "/tokens", "ann", url.Values{"name": {"x"}, "access": {"custom"}, "op": {"set_admin"}}); code != 422 {
+		t.Errorf("a user's admin-only token: %d", code)
+	}
+}

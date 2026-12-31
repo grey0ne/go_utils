@@ -202,6 +202,10 @@ func (s *Set) route(op Operation, m Meta, h HTTP) http.Handler {
 					return
 				}
 			}
+			if !s.Available(ctx, m) {
+				fail(unavailable(m))
+				return
+			}
 			if err := m.Handler(w, r.WithContext(ctx)); err != nil {
 				fail(s.mapError(err))
 			}
@@ -350,8 +354,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // like an Op's. It is in the OpenAPI description, never an MCP tool.
 type Raw struct {
 	Name, Title, Description string
-	// Group: its section (Op.Group).
-	Group        string
+	// Group: its section (Op.Group); Role: the role the caller needs (Op.Role).
+	Group, Role  string
 	Kind         Kind
 	Method, Path string
 	Public       bool
@@ -369,7 +373,7 @@ func (o Raw) Meta() Meta {
 	if !nameRe.MatchString(o.Name) || o.Path == "" || o.Method == "" || o.Handler == nil || o.Kind < Read || o.Kind > Destructive {
 		panic("apix: raw route " + o.Name + ": a snake_case name, a Kind, a method, a path and a handler are required")
 	}
-	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Kind: o.Kind, Method: o.Method, Path: o.Path,
+	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Role: o.Role, Kind: o.Kind, Method: o.Method, Path: o.Path,
 		Status: o.Status, Public: o.Public, Handler: o.Handler, RequestContent: o.RequestContent, ResponseContent: o.ResponseContent}
 	if m.Status == 0 {
 		m.Status = 200

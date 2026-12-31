@@ -53,6 +53,10 @@ Rules:
   both surfaces, the OpenAPI from the same types (README "Operations"). Their conventions (errors
   `{"error", "message", "fields"}`, statuses, `limit`/`cursor`/`next_cursor`, times) are decided there,
   never per project; a new need is added to `apix`. The tokens page is `tokenpage` in every project.
+  A token is given only what its owner may do: an operation of a role declares it (`Op.Role`,
+  `apix.Role`) and the set's `HasRole` decides, so the tokens page shows a user only the operations
+  available to them, mcpx lists only those tools and a call of another is refused; never a role
+  checked only inside an operation.
 - Every project's CSP is an `httpx.CSP` (the base and the project's additions, the counters' by
   `counters.Config.CSP()`), sent by `httpx.SecurityHeaders` or `httpx.SetCSP`: never a policy
   string written in a project (except the sandbox of the users' own bytes, served as files), so

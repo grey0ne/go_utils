@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -435,4 +436,52 @@ func TestGroups(t *testing.T) {
 	if !strings.Contains(string(b), `"tags":["Tasks"]`) || !strings.Contains(string(b), `"tags":["Other"]`) {
 		t.Errorf("spec: %s", b)
 	}
+}
+
+// TestRoles: an operation of a role runs only for a caller who has it (HasRole after Authorize);
+// a role without HasRole is a declaration's mistake.
+func TestRoles(t *testing.T) {
+	noop := func(context.Context, GetIn) (Task, error) { return Task{}, nil }
+	type admin bool
+	set := &apix.Set{
+		Ops: append(apix.Role("admin", apix.Op[GetIn, Task]{Name: "purge", Kind: apix.Destructive, Path: "/api/purge/{id}", Do: noop}),
+			apix.Op[GetIn, Task]{Name: "get_task", Kind: apix.Read, Path: "/api/tasks/{id}", Do: noop}),
+		Authorize: func(ctx context.Context) (context.Context, error) {
+			return apix.WithValue(ctx, admin(apix.Owner(ctx) == "root")), nil
+		},
+		HasRole: func(ctx context.Context, role string) bool {
+			a, _ := apix.Value[admin](ctx)
+			return role == "admin" && bool(a)
+		},
+	}
+	if m := set.Metas()[0]; m.Role != "admin" {
+		t.Fatalf("meta: %+v", m)
+	}
+	mux := http.NewServeMux()
+	set.Register(mux, apix.HTTP{Prefix: "/api/", Auth: func(r *http.Request) (string, string, error) { return r.Header.Get("X-User"), "", nil }})
+	for _, c := range []struct {
+		who, method, path string
+		want              int
+	}{{"ann", "POST", "/api/purge/1", 403}, {"root", "POST", "/api/purge/1", 200}, {"ann", "GET", "/api/tasks/1", 200}} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader("{}"))
+		req.Header.Set("X-User", c.who)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != c.want {
+			t.Errorf("%s %s: %d %s", c.who, c.path, w.Code, w.Body)
+		}
+	}
+	for who, want := range map[string]bool{"ann": false, "root": true} {
+		can, err := set.AvailableTo(context.Background(), who, "")
+		if err != nil || can(set.Metas()[0]) != want || !can(set.Metas()[1]) {
+			t.Errorf("%s: available %v %v", who, can(set.Metas()[0]), err)
+		}
+	}
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "HasRole") {
+			t.Errorf("recovered: %v", r)
+		}
+	}()
+	(&apix.Set{Ops: apix.Role("admin", apix.Op[GetIn, Task]{Name: "x", Kind: apix.Read, Do: noop})}).Metas()
 }

@@ -136,6 +136,11 @@ page) then cannot make it do more than its token allows, whatever the owner may 
   (the go_utils README, "Operations"); the migration adding the column gave the older tokens every
   operation of then.
 - A new operation is in no existing token: the owner issues a token that allows it.
+- A token is given only what its owner may do: the tokens page shows a user only the operations
+  available to them. An operation of a role (an administrator's, an organization manager's, a
+  granted tool) declares it with `apix.Op.Role` / `apix.Role(...)` and the set's `HasRole` says who
+  has it — never a check inside the operation alone, which the page cannot see (it would offer the
+  operation to everyone and the token would fail at the call).
 - Name the token after the agent and its job ("ap: разбор обращений") so that its list says who uses it.
 
 ## Fakes of external services

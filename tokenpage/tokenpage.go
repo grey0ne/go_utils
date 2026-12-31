@@ -22,6 +22,10 @@
 // More (surfaces of the project's own, e.g. /v1) — so that an agent gets only what it needs (the
 // knowledge base read only, a triage agent the requests and their triage mark). There is no token
 // of the owner's full access.
+//
+// A token is given only what its owner may do: the form offers the operations whose role
+// (apix.Op.Role, Set.HasRole; Permission.Role) the session's user has, and Create drops any other
+// a form sends. A user who is not an administrator never sees the administrators' operations.
 package tokenpage
 
 import (
@@ -99,6 +103,9 @@ func (p *Page) Routes(mux *http.ServeMux, path string, wrap func(http.Handler) h
 		if m.Group == "" {
 			panic("tokenpage: permission " + m.Name + " has no Group")
 		}
+		if m.Role != "" && p.Ops.HasRole == nil {
+			panic("tokenpage: permission " + m.Name + " has the role " + m.Role + ": Ops needs HasRole")
+		}
 	}
 	if wrap == nil {
 		wrap = func(h http.Handler) http.Handler { return h }
@@ -163,6 +170,8 @@ type Permission struct {
 	Title string // what it gives, in the page's language (through T)
 	Group string // its section, as an operation's Group (through T)
 	Read  bool   // it changes nothing: included in "read only"
+	// Role: the role the owner needs (Ops.HasRole), as an operation's Role; "": every user.
+	Role string
 }
 
 // groupView: the permissions of a section, in the order declared.
@@ -217,7 +226,7 @@ func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, errors.New("tokenpage: the store has no PermissionsColumn"))
 		return
 	}
-	perms, access, ok := p.permissions(r)
+	perms, access, ok := p.permissions(r, p.available(r))
 	again := view{Name: strings.Join(strings.Fields(r.PostFormValue("name")), " "), Access: access, chosen: r.PostForm["op"]}
 	if !ok {
 		again.Error = t["ops_required"]
@@ -261,15 +270,33 @@ func (p *Page) Revoke(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, p.page(r), http.StatusSeeOther)
 }
 
-// permissions of the form: access read, or custom (the ticked operations and "read"; none ticked:
-// not ok). Names that are not of Ops or More are dropped.
-func (p *Page) permissions(r *http.Request) (apitoken.Permissions, string, bool) {
-	known := map[string]bool{apitoken.Read: true}
+// available: the permissions the session's user may give (the operations and those of More
+// whose role they have; "read" always: a reading operation of another role stays refused when called).
+func (p *Page) available(r *http.Request) func(name string) bool {
+	store, owner := p.Caller(r)
+	can, err := p.Ops.AvailableTo(r.Context(), owner, store.Scope())
+	if err != nil && apix.AsError(err) == nil {
+		p.log().Error("tokens page: authorize", "owner", owner, "err", err)
+	}
+	ok := map[string]bool{apitoken.Read: true}
 	for _, m := range p.Ops.Metas() {
-		known[m.Name] = true
+		ok[m.Name] = can(m)
 	}
 	for _, m := range p.More {
-		known[m.Name] = true
+		ok[m.Name] = can(apix.Meta{Name: m.Name, Role: m.Role})
+	}
+	return func(name string) bool { return ok[name] }
+}
+
+// permissions of the form: access read, or custom (the ticked operations and "read"; none ticked:
+// not ok). Names that are not of Ops or More, or not available to the user, are dropped.
+func (p *Page) permissions(r *http.Request, available func(name string) bool) (apitoken.Permissions, string, bool) {
+	known := map[string]bool{apitoken.Read: true}
+	for _, m := range p.Ops.Metas() {
+		known[m.Name] = available(m.Name)
+	}
+	for _, m := range p.More {
+		known[m.Name] = available(m.Name)
 	}
 	var ops apitoken.Permissions
 	for _, o := range r.PostForm["op"] {
@@ -423,7 +450,7 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, name s
 		for _, o := range v.chosen {
 			checked[o] = true
 		}
-		v.Groups = p.sections(r, nil, checked)
+		v.Groups = p.sections(r, p.available(r), checked)
 		v.ReadChecked = checked[apitoken.Read]
 	case pageToken:
 		title = v.Token.Name

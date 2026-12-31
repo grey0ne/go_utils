@@ -189,6 +189,9 @@ func (s *Store) Scoped(scope string) *Store {
 	return &c
 }
 
+// Scope of a Scoped store ("" when not scoped).
+func (s *Store) Scope() string { return s.scope }
+
 // where: the condition of the owner's (and the scope's) tokens, its arguments from $1.
 func (s *Store) where(owner string) (string, []any, error) {
 	if s.scopeCol == "" {

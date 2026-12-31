@@ -81,7 +81,11 @@ type Op[In, Out any] struct {
 	// Group: the section it belongs to ("Счета", or a catalog key the project translates): the
 	// tokens page lists the permissions by it, the spec tags it. Or Group(title, ops...).
 	Group string
-	Kind  Kind
+	// Role: the role the caller needs ("": every caller), checked by Set.HasRole — the tokens page
+	// offers the operation only to a user who has it, MCP lists it only to them, a call of another
+	// is refused (403). Or Role(role, ops...).
+	Role string
+	Kind Kind
 	// Method and Path: its route in the JSON API (ServeMux pattern syntax; a {name} of the path
 	// fills the input's field of that json name). Empty Path: MCP only.
 	Method string
@@ -106,7 +110,9 @@ type Operation interface {
 type Meta struct {
 	Name, Title, Description string
 	// Group: the operation's section (Op.Group, Group).
-	Group        string
+	Group string
+	// Role: the role the caller needs (Op.Role, Role); "": every caller.
+	Role         string
 	Kind         Kind
 	Method, Path string
 	Status       int
@@ -188,7 +194,7 @@ func (o Op[In, Out]) Meta() Meta {
 	if t := in.schema.Type; t != "object" {
 		panic("apix: operation " + o.Name + ": the input must be a struct")
 	}
-	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Kind: o.Kind, Method: o.Method, Path: o.Path,
+	m := Meta{Name: o.Name, Title: o.Title, Description: o.Description, Group: o.Group, Role: o.Role, Kind: o.Kind, Method: o.Method, Path: o.Path,
 		Status: o.Status, Public: o.Public, Input: in.schema, Output: out.schema}
 	if m.Path != "" && m.Method == "" {
 		m.Method = "POST"
@@ -268,6 +274,10 @@ type Set struct {
 	Authorize func(ctx context.Context) (context.Context, error)
 	// Errors maps the project's errors (store.ErrNotFound…) to *Error; nil leaves one as it is.
 	Errors func(err error) *Error
+	// HasRole: the caller has the role (an operation's Role), with the context Authorize returned
+	// (the user it put there). Required when an operation has a Role. A token can be given only
+	// what its owner may do: the tokens page offers an operation only to a user who has its role.
+	HasRole func(ctx context.Context, role string) bool
 
 	once  sync.Once
 	metas []Meta
@@ -290,10 +300,60 @@ func (s *Set) Metas() []Meta {
 				}
 				routes[route] = true
 			}
+			if m.Role != "" && s.HasRole == nil {
+				panic("apix: operation " + m.Name + " has the role " + m.Role + ": the set needs HasRole")
+			}
 			s.metas = append(s.metas, m)
 		}
 	})
 	return s.metas
+}
+
+// Available: the caller has the operation's role (none: always), with the context Authorize
+// returned. It says nothing of the token's permissions (Allowed).
+func (s *Set) Available(ctx context.Context, m Meta) bool {
+	return m.Role == "" || s.HasRole != nil && s.HasRole(ctx, m.Role)
+}
+
+// AvailableTo: which operations the owner (in the scope) may run — the session's user on the
+// tokens page, which offers only those. Authorize runs as for a call; its refusal: none.
+func (s *Set) AvailableTo(ctx context.Context, owner, scope string) (func(m Meta) bool, error) {
+	ctx = WithCaller(ctx, owner, scope)
+	if s.Authorize != nil {
+		var err error
+		if ctx, err = s.Authorize(ctx); err != nil {
+			return func(Meta) bool { return false }, s.mapError(err)
+		}
+	}
+	return func(m Meta) bool { return s.Available(ctx, m) }, nil
+}
+
+// Role gives the operations a role (their Meta's Role): only a caller with it may run them, the
+// tokens page offers them only to a user who has it.
+//
+//	ops := append(userOps, apix.Role("admin", apix.Group("Администрирование", listUsers, setAdmin)...)...)
+func Role(role string, ops ...Operation) []Operation {
+	out := make([]Operation, len(ops))
+	for i, op := range ops {
+		out[i] = withRole{Operation: op, role: role}
+	}
+	return out
+}
+
+type withRole struct {
+	Operation
+	role string
+}
+
+func (o withRole) Meta() Meta {
+	m := o.Operation.Meta()
+	m.Role = o.role
+	return m
+}
+
+// unavailable: the 403 of an operation whose role the caller does not have.
+func unavailable(m Meta) error {
+	return Forbidden(m.Name + " is only for the role " + m.Role + ", which the caller does not have")
 }
 
 // Group puts the operations into a section (their Meta's Group): the tokens page lists the
@@ -331,7 +391,7 @@ func (s *Set) Names() apitoken.Permissions {
 
 // Run authorizes the call and runs the operation; the error is mapped (Errors) but may still be
 // a plain one (internal). A token limited to other operations (apitoken.Permissions) is refused
-// (403) before Authorize.
+// (403) before Authorize, a caller without the operation's role (HasRole) after it.
 func (s *Set) Run(ctx context.Context, op Operation, input json.RawMessage) (any, error) {
 	if err := Permitted(ctx, op.Meta()); err != nil {
 		return nil, err
@@ -341,6 +401,9 @@ func (s *Set) Run(ctx context.Context, op Operation, input json.RawMessage) (any
 		if ctx, err = s.Authorize(ctx); err != nil {
 			return nil, s.mapError(err)
 		}
+	}
+	if m := op.Meta(); !s.Available(ctx, m) {
+		return nil, unavailable(m)
 	}
 	out, err := op.Call(ctx, input)
 	if err != nil {

@@ -251,3 +251,57 @@ func TestPermissions(t *testing.T) {
 		cs.Close()
 	}
 }
+
+// TestRoles: the tools of a role are listed only to an owner who has it, whatever the token
+// allows, and a call is refused (the owner lost the role after the token was issued).
+func TestRoles(t *testing.T) {
+	ctx := context.Background()
+	tokens := apitoken.New(dbtest.Pool(t, migrations), apitoken.Options{Prefix: "t_", Table: "limited_tokens", PermissionsColumn: "permissions"})
+	noop := func(context.Context, PermIn) (WhoamiOut, error) { return WhoamiOut{Owner: "x"}, nil }
+	admins := map[string]bool{"root": true}
+	type admin bool
+	set := &apix.Set{
+		Ops: append([]apix.Operation{apix.NewOp("read_notes", apix.Read, "Reads.", noop)},
+			apix.Role("admin", apix.NewOp("list_users", apix.Read, "Users.", noop))...),
+		Authorize: func(ctx context.Context) (context.Context, error) {
+			return apix.WithValue(ctx, admin(admins[apix.Owner(ctx)])), nil
+		},
+		HasRole: func(ctx context.Context, role string) bool {
+			a, _ := apix.Value[admin](ctx)
+			return role == "admin" && bool(a)
+		},
+	}
+	srv := httptest.NewServer(Handler(Options{Name: "test", Tokens: tokens, Set: set}))
+	defer srv.Close()
+	tools := func(owner string) (string, bool) {
+		secret, _, err := tokens.CreateWith(ctx, owner, "agent", apitoken.Permissions{apitoken.Read})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: srv.URL, HTTPClient: &http.Client{Transport: bearer(secret)}, MaxRetries: -1, DisableStandaloneSSE: true,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cs.Close()
+		list, err := cs.ListTools(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tool := range list.Tools {
+			names = append(names, tool.Name)
+		}
+		slices.Sort(names)
+		delete(admins, owner) // the role is checked at every call too
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_users", Arguments: map[string]any{"text": "a"}})
+		return strings.Join(names, " "), err == nil && !res.IsError
+	}
+	if got, called := tools("ann"); got != "read_notes" || called {
+		t.Errorf("a user: %s, called %v", got, called)
+	}
+	if got, called := tools("root"); got != "list_users read_notes" || called {
+		t.Errorf("an administrator: %s, called after losing the role %v", got, called)
+	}
+}
