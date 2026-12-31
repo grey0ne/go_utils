@@ -34,6 +34,16 @@ CREATE TABLE app_codes (
     challenge text NOT NULL,
     device text NOT NULL,
     expires_at timestamptz NOT NULL
+);
+CREATE TABLE device_codes (
+    device_code_hash bytea PRIMARY KEY,
+    user_code_hash bytea NOT NULL UNIQUE,
+    device text NOT NULL,
+    user_id bigint REFERENCES users (id) ON DELETE CASCADE,
+    denied boolean NOT NULL DEFAULT false,
+    poll_interval integer NOT NULL,
+    last_polled_at timestamptz,
+    expires_at timestamptz NOT NULL
 );`)}}
 
 type fixture struct {
@@ -48,6 +58,9 @@ func newFixture(t *testing.T, opts Options) *fixture {
 		t.Fatal(err)
 	}
 	opts.Prefix, opts.Scheme = "test_", "testapp"
+	if opts.VerificationURI == "" {
+		opts.VerificationURI = "https://app.test/link"
+	}
 	s := New(pool, opts)
 	mux := http.NewServeMux()
 	// The project's page: its own session decides the owner (here a header).
@@ -65,6 +78,10 @@ func newFixture(t *testing.T, opts Options) *fixture {
 		_, _ = w.Write([]byte(apitoken.OwnerFrom(r.Context())))
 	})))
 	mux.Handle("POST /api/logout", s.LogoutHandler())
+	mux.Handle("POST /api/device/start", s.DeviceStartHandler())
+	mux.Handle("POST /api/device/token", s.DeviceTokenHandler(func(_ context.Context, owner string) (any, error) {
+		return map[string]string{"id": owner}, nil
+	}))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return &fixture{t: t, s: s, srv: srv}

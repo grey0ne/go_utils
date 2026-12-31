@@ -1,5 +1,8 @@
 // Package appauth is the sign-in of a project's own native app (an iOS app): the app gets a device
 // token of go_utils apitoken through the project's site, where the user signs in as on any page.
+// A device without a keyboard or a browser (a TV, a console, a game shell under a controller) gets
+// the same token by the device flow of device.go (RFC 8628: a short code and a QR, confirmed on
+// the phone).
 //
 // The flow (the app is the project's own: no consent screen):
 //
@@ -73,8 +76,8 @@ var (
 type Options struct {
 	// Prefix of the device tokens, e.g. "terra_" (required).
 	Prefix string
-	// Scheme of the app's URL, e.g. "terratracker" (required): the redirect of the sign-in is
-	// <Scheme>://auth?code=….
+	// Scheme of the app's URL, e.g. "terratracker" (required by Connect; a project with the device
+	// flow only leaves it empty): the redirect of the sign-in is <Scheme>://auth?code=….
 	Scheme string
 	// TokensTable, CodesTable, OwnerColumn: default "device_tokens", "app_codes", "user_id".
 	TokensTable string
@@ -86,6 +89,21 @@ type Options struct {
 	DefaultDevice string
 	// Log: the errors of the handlers (default slog.Default()).
 	Log *slog.Logger
+
+	// The device flow (device.go), for a project that uses it:
+	// VerificationURI: the project's confirmation page, e.g. "https://launcher.grey.one/link"
+	// (required by the device flow's handlers).
+	VerificationURI string
+	// DeviceCodesTable: default "device_codes".
+	DeviceCodesTable string
+	// DeviceCodeTTL: how long a device waits for its user (default 10 minutes).
+	DeviceCodeTTL time.Duration
+	// DevicePollInterval: the device's first interval between polls (default 5 seconds).
+	DevicePollInterval time.Duration
+	// CodeAttempts in CodeAttemptsWindow: the unknown user codes a user may type (default 10 in
+	// 10 minutes).
+	CodeAttempts       int
+	CodeAttemptsWindow time.Duration
 }
 
 // Service is the sign-in of the app and its device tokens.
@@ -93,6 +111,7 @@ type Service struct {
 	pool    *pgxpool.Pool
 	opts    Options
 	devices *apitoken.Store
+	tries   attempts
 }
 
 var (
@@ -121,11 +140,27 @@ func New(pool *pgxpool.Pool, opts Options) *Service {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	if !scheme.MatchString(opts.Scheme) || opts.Scheme == "http" || opts.Scheme == "https" || !identifier.MatchString(opts.CodesTable) ||
-		!identifier.MatchString(opts.OwnerColumn) {
-		panic("appauth: an app scheme of its own and plain table and column names are required")
+	if opts.DeviceCodesTable == "" {
+		opts.DeviceCodesTable = "device_codes"
 	}
-	return &Service{pool: pool, opts: opts, devices: apitoken.New(pool, apitoken.Options{
+	if opts.DeviceCodeTTL <= 0 {
+		opts.DeviceCodeTTL = 10 * time.Minute
+	}
+	if opts.DevicePollInterval < time.Second {
+		opts.DevicePollInterval = 5 * time.Second
+	}
+	if opts.CodeAttempts <= 0 {
+		opts.CodeAttempts = 10
+	}
+	if opts.CodeAttemptsWindow <= 0 {
+		opts.CodeAttemptsWindow = 10 * time.Minute
+	}
+	// A project with the device flow only has no app scheme (Connect is not used).
+	if (opts.Scheme == "" && opts.VerificationURI == "") || (opts.Scheme != "" && (!scheme.MatchString(opts.Scheme) || opts.Scheme == "http" || opts.Scheme == "https")) ||
+		!identifier.MatchString(opts.CodesTable) || !identifier.MatchString(opts.DeviceCodesTable) || !identifier.MatchString(opts.OwnerColumn) {
+		panic("appauth: an app scheme of its own (or the device flow's VerificationURI) and plain table and column names are required")
+	}
+	return &Service{pool: pool, opts: opts, tries: attempts{seen: map[string][]time.Time{}}, devices: apitoken.New(pool, apitoken.Options{
 		Prefix: opts.Prefix, Table: opts.TokensTable, OwnerColumn: opts.OwnerColumn})}
 }
 
@@ -136,6 +171,9 @@ func (s *Service) Devices() *apitoken.Store { return s.devices }
 // <Scheme>://auth?code=…. The challenge and the device's name come from the query; ErrBadRequest
 // (nothing written: the project shows its error page) when they are not valid.
 func (s *Service) Connect(w http.ResponseWriter, r *http.Request, owner string) error {
+	if s.opts.Scheme == "" {
+		panic("appauth: Connect needs Options.Scheme")
+	}
 	q := r.URL.Query()
 	challenge := q.Get("challenge")
 	device, err := apitoken.NormalizeName(q.Get("device"))

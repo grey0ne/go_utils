@@ -59,7 +59,7 @@ Rules:
   the base and the reporting of the violations to Sentry are the same everywhere.
 - Security-sensitive code (`greyid`: state/nonce/PKCE, ID token signature and claims; `httpx.LocalPath`;
   `apitoken`: hash-only storage, owner scoping, the prefix check; `appauth`: one-time codes, the PKCE
-  verifier, the expiry)
+  verifier, the expiry; the device flow: one approval by one user, one token per approval, the user codes' attempts)
   keeps its negative tests (forged state, replay, wrong issuer/nonce/signature, open redirects).
 - Every Go project uses `db.Service` for its database (connection, pool, metrics, migrations,
   one-off commands) and the `db` error helpers: never a project-local Open/Migrate wrapper,
