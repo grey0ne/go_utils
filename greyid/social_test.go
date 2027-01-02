@@ -48,3 +48,13 @@ func TestSocial(t *testing.T) {
 		t.Fatalf("wrong secret: %v", err)
 	}
 }
+
+func TestAvatarURL(t *testing.T) {
+	c := greyid.New(greyid.Config{Issuer: "https://id.example/", ClientID: "x"})
+	if got := c.AvatarURL("a-b"); got != "https://id.example/avatars/a-b" {
+		t.Errorf("avatar: %s", got)
+	}
+	if c.AvatarURL("") != "" || c.AvatarOrigin() != "https://id.example" {
+		t.Error("none / origin")
+	}
+}

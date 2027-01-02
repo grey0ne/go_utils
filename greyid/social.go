@@ -116,3 +116,15 @@ func (c *Client) social(ctx context.Context, method, path string, in, out any) e
 	}
 	return nil
 }
+
+// AvatarURL is the user's avatar at Grey ID (public, a JPEG of 256×256; it answers 404 when the
+// user has none: show the initial). sub "": none.
+func (c *Client) AvatarURL(sub string) string {
+	if sub == "" {
+		return ""
+	}
+	return c.cfg.Issuer + "/avatars/" + url.PathEscape(sub)
+}
+
+// AvatarOrigin is the origin of the avatars (for a CSP's img-src).
+func (c *Client) AvatarOrigin() string { return c.cfg.Issuer }
