@@ -89,10 +89,10 @@ func TestPage(t *testing.T) {
 		!strings.Contains(body, `<form method="post" action="/tokens"`) || !strings.Contains(body, `href="/tokens">Отмена`) {
 		t.Fatalf("new: %d %s", code, body)
 	}
-	code, body, h := do("POST", "/tokens", "ann", "", url.Values{"name": {"laptop"}})
+	code, body, h := do("POST", "/tokens", "ann", "", url.Values{"name": {"laptop"}, "op": {"list_notes"}})
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`).FindString(body)
 	if code != 200 || secret == "" || !strings.Contains(body, "Токен «laptop» создан") || !strings.Contains(body, "claude mcp add --scope user --transport http test https://test.example/mcp") ||
-		!strings.Contains(body, "<title>laptop</title>") || !strings.Contains(body, "<dt>Доступ</dt><dd>только чтение</dd>") ||
+		!strings.Contains(body, "<title>laptop</title>") || !strings.Contains(body, "<dt>Доступ</dt><dd>1 операция</dd>") ||
 		h.Get("Cache-Control") != "no-store" {
 		t.Fatalf("created: %d %s", code, body)
 	}
@@ -100,7 +100,7 @@ func TestPage(t *testing.T) {
 		t.Fatalf("the token: %q %v", owner, err)
 	}
 	for _, c := range []struct{ name, want string }{{"", "Укажите название"}, {strings.Repeat("x", 101), "не длиннее 100"}} {
-		if code, body, _ := do("POST", "/tokens", "ann", "", url.Values{"name": {c.name}}); code != 422 || !strings.Contains(body, c.want) {
+		if code, body, _ := do("POST", "/tokens", "ann", "", url.Values{"name": {c.name}, "op": {"list_notes"}}); code != 422 || !strings.Contains(body, c.want) {
 			t.Errorf("%q: %d %s", c.name, code, body)
 		}
 	}
@@ -112,7 +112,7 @@ func TestPage(t *testing.T) {
 	}
 	// Its page: the secret no more, the revoke form.
 	_, body, _ = do("GET", "/en/tokens/"+id[1], "ann", "en", nil)
-	if !strings.Contains(body, `action="/en/tokens/`+id[1]+`/delete"`) || strings.Contains(body, secret) || !strings.Contains(body, "every reading operation") ||
+	if !strings.Contains(body, `action="/en/tokens/`+id[1]+`/delete"`) || strings.Contains(body, secret) || !strings.Contains(body, "<code>list_notes</code>") ||
 		!strings.Contains(body, `href="/en/tokens">`) {
 		t.Fatalf("en token: %s", body)
 	}
@@ -180,13 +180,21 @@ func TestAccess(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("GET", "/tokens/new", nil))
-	if body := w.Body.String(); !strings.Contains(body, `name="access" value="read" checked`) || !strings.Contains(body, `value="add_note"`) ||
-		!strings.Contains(body, `value="chat_completions"`) || strings.Contains(body, `value="full"`) {
+	// Only the operations, one by one: no choice of a kind of access, no "read" of them all; the
+	// reading ones marked for "every reading operation", a box per section, the script that ticks them.
+	if body := w.Body.String(); strings.Contains(body, `name="access"`) || strings.Contains(body, `value="read"`) ||
+		!strings.Contains(body, `value="add_note">`) || !strings.Contains(body, `value="list_notes" data-token-read>`) ||
+		!strings.Contains(body, `value="chat_completions">`) || strings.Contains(body, `value="full"`) ||
+		strings.Count(body, "data-token-group") != 2 || !strings.Contains(body, `data-token-pick="read"`) ||
+		!strings.Contains(body, `<script src="/tokens/form.js" defer>`) {
 		t.Fatalf("form: %s", body)
 	}
+	if code, js := get("/tokens/form.js"); code != 200 || !strings.Contains(js, "data-token-group") {
+		t.Fatalf("form.js: %d", code)
+	}
 	// The sections in the order declared, More in its own; each listed once.
-	if body := w.Body.String(); strings.Count(body, "<legend>Notes (translated)</legend>") != 1 || strings.Count(body, "<legend>Danger (translated)</legend>") != 1 ||
-		!(strings.Index(body, `value="add_note"`) < strings.Index(body, `value="chat_completions"`) && strings.Index(body, `value="chat_completions"`) < strings.Index(body, "<legend>Danger")) {
+	if body := w.Body.String(); strings.Count(body, "<span>Notes (translated)</span></label></legend>") != 1 || strings.Count(body, "<span>Danger (translated)</span></label></legend>") != 1 ||
+		!(strings.Index(body, `value="add_note"`) < strings.Index(body, `value="chat_completions"`) && strings.Index(body, `value="chat_completions"`) < strings.Index(body, `aria-label="Danger`)) {
 		t.Fatalf("form: %s", body)
 	}
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
@@ -195,11 +203,10 @@ func TestAccess(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		// Reading only is the default; ticked operations count only with "custom".
-		{url.Values{"name": {"plain"}}, "read"},
-		{url.Values{"name": {"reader"}, "access": {"read"}, "op": {"add_note"}}, "read"},
-		{url.Values{"name": {"adder"}, "access": {"custom"}, "op": {"add_note", "unknown", "read"}}, "read,add_note"},
-		{url.Values{"name": {"v1"}, "access": {"custom"}, "op": {"chat_completions"}}, "chat_completions"},
+		// The ticked operations alone: "read" (every reading one) and unknown names are dropped.
+		{url.Values{"name": {"reader"}, "op": {"list_notes", "chat_completions"}}, "chat_completions,list_notes"},
+		{url.Values{"name": {"adder"}, "op": {"add_note", "unknown", "read"}}, "add_note"},
+		{url.Values{"name": {"v1"}, "access": {"read"}, "op": {"chat_completions"}}, "chat_completions"},
 	} {
 		code, body := post(c.form)
 		s := secret.FindString(body)
@@ -212,19 +219,32 @@ func TestAccess(t *testing.T) {
 		}
 		pages[c.form.Get("name")] = body
 	}
-	if code, body := post(url.Values{"name": {"none"}, "access": {"custom"}}); code != 422 || !strings.Contains(body, "Отметьте операции") || !strings.Contains(body, `value="none"`) {
-		t.Errorf("custom without operations: %d %s", code, body)
+	for _, form := range []url.Values{{"name": {"none"}}, {"name": {"none"}, "access": {"read"}}, {"name": {"none"}, "op": {"read"}}} {
+		if code, body := post(form); code != 422 || !strings.Contains(body, "Отметьте операции") || !strings.Contains(body, `value="none"`) {
+			t.Errorf("no operations %v: %d %s", form, code, body)
+		}
+	}
+	// A refused form keeps the ticks.
+	if _, body := post(url.Values{"op": {"add_note"}}); !strings.Contains(body, `value="add_note" checked>`) {
+		t.Errorf("the ticks kept: %s", body)
 	}
 	// The list: only how much; the operations on the token's page, by section.
-	if _, body := get("/tokens"); !strings.Contains(body, "только чтение ·") || !strings.Contains(body, "чтение и 1 операция ·") ||
-		!strings.Contains(body, "1 операция ·") || strings.Contains(body, "add_note") {
+	if _, body := get("/tokens"); !strings.Contains(body, "2 операции ·") || !strings.Contains(body, "1 операция ·") ||
+		strings.Contains(body, "только чтение") || strings.Contains(body, "add_note") {
 		t.Errorf("list: %s", body)
 	}
 	adder := pages["adder"]
-	if !strings.Contains(adder, "<dd>чтение и 1 операция</dd>") || !strings.Contains(adder, "<p>все операции чтения</p>") ||
+	if !strings.Contains(adder, "<dd>1 операция</dd>") || strings.Contains(adder, "все операции чтения") ||
 		!strings.Contains(adder, "<h3>Notes (translated)</h3>") || !strings.Contains(adder, "<code>add_note</code>") ||
 		strings.Contains(adder, "<code>list_notes</code>") || strings.Contains(adder, "Danger") {
 		t.Errorf("adder's page: %s", adder)
+	}
+	// A token made before the operations were given one by one keeps "every reading operation".
+	if _, _, err := store.CreateWith(ctx, "ann", "legacy", apitoken.Permissions{apitoken.Read, "add_note"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := get("/tokens"); !strings.Contains(body, "чтение и 1 операция ·") {
+		t.Errorf("legacy in the list: %s", body)
 	}
 	// A permission of no operation any more is listed apart.
 	if _, _, err := store.CreateWith(ctx, "ann", "old", apitoken.Permissions{"gone_op"}); err != nil {
@@ -302,14 +322,14 @@ func TestRoles(t *testing.T) {
 	}
 	secret := regexp.MustCompile(`test_[A-Za-z0-9_-]{20,}`)
 	for _, c := range []struct{ who, want string }{{"ann", "add_note"}, {"root", "add_note,set_admin,upload_build"}} {
-		code, body := serve("POST", "/tokens", c.who, url.Values{"name": {"agent"}, "access": {"custom"}, "op": {"add_note", "set_admin", "upload_build"}})
+		code, body := serve("POST", "/tokens", c.who, url.Values{"name": {"agent"}, "op": {"add_note", "set_admin", "upload_build"}})
 		id, err := store.Identify(ctx, secret.FindString(body))
 		if code != 200 || err != nil || strings.Join(id.Permissions, ",") != c.want {
 			t.Errorf("%s: %d %v %v", c.who, code, id.Permissions, err)
 		}
 	}
 	// Only operations the user may not give: none ticked.
-	if code, _ := serve("POST", "/tokens", "ann", url.Values{"name": {"x"}, "access": {"custom"}, "op": {"set_admin"}}); code != 422 {
+	if code, _ := serve("POST", "/tokens", "ann", url.Values{"name": {"x"}, "op": {"set_admin"}}); code != 422 {
 		t.Errorf("a user's admin-only token: %d", code)
 	}
 }

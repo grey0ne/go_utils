@@ -17,11 +17,13 @@
 // prefix (/en/tokens) works as it is. Every request needs the project's session: Caller gives the
 // store (Scoped to the session's organization when the tokens have a scope) and the owner.
 //
-// Every token is limited (apitoken permissions; the store needs a PermissionsColumn): the form
-// chooses its access — reading only, or the chosen operations of Ops (the project's apix.Set) and
-// More (surfaces of the project's own, e.g. /v1) — so that an agent gets only what it needs (the
-// knowledge base read only, a triage agent the requests and their triage mark). There is no token
-// of the owner's full access.
+// Every token is limited (apitoken permissions; the store needs a PermissionsColumn) to the
+// operations ticked on the form, one by one: of Ops (the project's apix.Set) and More (surfaces of
+// the project's own, e.g. /v1) — so that an agent gets only what it needs (the knowledge base read
+// only, a triage agent the requests and their triage mark). The form only helps to tick them: a
+// section's box ticks all of it, the buttons every reading operation, all or none (form.js, served
+// at Base/form.js). A token never gets a permission of a kind ("read": every reading operation,
+// apitoken.Read) — a token of those made before keeps it — nor the owner's full access.
 //
 // A token is given only what its owner may do: the form offers the operations whose role
 // (apix.Op.Role, Set.HasRole; Permission.Role) the session's user has, and Create drops any other
@@ -82,7 +84,7 @@ type Page struct {
 	Log  *slog.Logger
 }
 
-//go:embed list.html new.html token.html
+//go:embed list.html new.html token.html form.js
 var files embed.FS
 
 var tmpl = template.Must(template.New("").ParseFS(files, "*.html"))
@@ -114,10 +116,19 @@ func (p *Page) Routes(mux *http.ServeMux, path string, wrap func(http.Handler) h
 		p.Base = path
 	}
 	mux.Handle("GET "+path, wrap(http.HandlerFunc(p.Show)))
+	mux.HandleFunc("GET "+path+"/form.js", serveScript)
 	mux.Handle("GET "+path+"/new", wrap(http.HandlerFunc(p.New)))
 	mux.Handle("POST "+path, wrap(http.HandlerFunc(p.Create)))
 	mux.Handle("GET "+path+"/{id}", wrap(http.HandlerFunc(p.Get)))
 	mux.Handle("POST "+path+"/{id}/delete", wrap(http.HandlerFunc(p.Revoke)))
+}
+
+// serveScript: form.js, the same for everyone (no session needed).
+func serveScript(w http.ResponseWriter, r *http.Request) {
+	b, _ := files.ReadFile("form.js")
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	_, _ = w.Write(b)
 }
 
 // The pages: the list (GET Base), the new token's form (GET Base/new, POST Base), a token's page
@@ -140,17 +151,16 @@ type view struct {
 	Extra   template.HTML
 	// The list.
 	Tokens []tokenView
-	// The form: the refused values, the choice (read, custom), the operations by section.
-	Name        string
-	Error       string
-	Access      string
-	Groups      []groupView
-	ReadChecked bool
-	chosen      []string
+	// The form: the refused values, the operations by section, its script's path.
+	Name   string
+	Error  string
+	Groups []groupView
+	Script string
+	chosen []string
 	// A token's page; New: it was created by this request (the secret shown once).
 	Token  *tokenView
 	New    *created
-	Reads  bool // its permissions include every reading operation
+	Reads  bool // its permissions include every reading operation (a token made before they were given one by one)
 	Others []string
 }
 
@@ -169,7 +179,7 @@ type Permission struct {
 	Name  string // snake_case, as an operation's
 	Title string // what it gives, in the page's language (through T)
 	Group string // its section, as an operation's Group (through T)
-	Read  bool   // it changes nothing: included in "read only"
+	Read  bool   // it changes nothing: ticked by the form's "every reading operation"
 	// Role: the role the owner needs (Ops.HasRole), as an operation's Role; "": every user.
 	Role string
 }
@@ -216,7 +226,7 @@ func (p *Page) Get(w http.ResponseWriter, r *http.Request) {
 	p.render(w, r, http.StatusOK, pageToken, p.tokenPage(r, tok, nil))
 }
 
-// Create issues a token named by the form's name, with the chosen access, and shows its page with
+// Create issues a token named by the form's name, with the ticked operations, and shows its page with
 // the secret once; a refused form comes back with the values (422).
 func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 	store, owner := p.Caller(r)
@@ -226,8 +236,8 @@ func (p *Page) Create(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, errors.New("tokenpage: the store has no PermissionsColumn"))
 		return
 	}
-	perms, access, ok := p.permissions(r, p.available(r))
-	again := view{Name: strings.Join(strings.Fields(r.PostFormValue("name")), " "), Access: access, chosen: r.PostForm["op"]}
+	perms, ok := p.permissions(r, p.available(r))
+	again := view{Name: strings.Join(strings.Fields(r.PostFormValue("name")), " "), chosen: r.PostForm["op"]}
 	if !ok {
 		again.Error = t["ops_required"]
 		p.render(w, r, http.StatusUnprocessableEntity, pageNew, again)
@@ -271,14 +281,14 @@ func (p *Page) Revoke(w http.ResponseWriter, r *http.Request) {
 }
 
 // available: the permissions the session's user may give (the operations and those of More
-// whose role they have; "read" always: a reading operation of another role stays refused when called).
+// whose role they have).
 func (p *Page) available(r *http.Request) func(name string) bool {
 	store, owner := p.Caller(r)
 	can, err := p.Ops.AvailableTo(r.Context(), owner, store.Scope())
 	if err != nil && apix.AsError(err) == nil {
 		p.log().Error("tokens page: authorize", "owner", owner, "err", err)
 	}
-	ok := map[string]bool{apitoken.Read: true}
+	ok := map[string]bool{}
 	for _, m := range p.Ops.Metas() {
 		ok[m.Name] = can(m)
 	}
@@ -288,10 +298,10 @@ func (p *Page) available(r *http.Request) func(name string) bool {
 	return func(name string) bool { return ok[name] }
 }
 
-// permissions of the form: access read, or custom (the ticked operations and "read"; none ticked:
-// not ok). Names that are not of Ops or More, or not available to the user, are dropped.
-func (p *Page) permissions(r *http.Request, available func(name string) bool) (apitoken.Permissions, string, bool) {
-	known := map[string]bool{apitoken.Read: true}
+// permissions of the form: the ticked operations (none: not ok). Names that are not of Ops or More
+// ("read" among them), or not available to the user, are dropped.
+func (p *Page) permissions(r *http.Request, available func(name string) bool) (apitoken.Permissions, bool) {
+	known := map[string]bool{}
 	for _, m := range p.Ops.Metas() {
 		known[m.Name] = available(m.Name)
 	}
@@ -304,10 +314,7 @@ func (p *Page) permissions(r *http.Request, available func(name string) bool) (a
 			ops = append(ops, o)
 		}
 	}
-	if r.PostFormValue("access") == "custom" {
-		return ops, "custom", len(ops) > 0
-	}
-	return apitoken.Permissions{apitoken.Read}, "read", true
+	return ops, len(ops) > 0
 }
 
 // summary: what a token may do, in short (the list, its page).
@@ -443,15 +450,12 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, status int, name s
 		}
 	case pageNew:
 		title = v.T["new_title"]
-		if v.Access == "" {
-			v.Access = "read"
-		}
+		v.Script = v.List + "/form.js"
 		checked := map[string]bool{}
 		for _, o := range v.chosen {
 			checked[o] = true
 		}
 		v.Groups = p.sections(r, p.available(r), checked)
-		v.ReadChecked = checked[apitoken.Read]
 	case pageToken:
 		title = v.Token.Name
 	}
