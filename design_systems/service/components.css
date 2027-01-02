@@ -144,7 +144,10 @@ dl.props dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .token-new { border-left: 4px solid var(--success); }
 .token-new pre { user-select: all; } /* the token, copied whole */
 .token-group { margin-top: var(--space-3); } /* a section of the permissions (the form, a token's page) */
-.token-ops .token-group legend { color: var(--text); font-weight: 600; }
+.token-ops .token-group { margin-top: var(--space-5); }
+/* the form: a section's title with its box, large; its operations indented under it */
+.token-ops .token-group legend { margin-bottom: var(--space-2); color: var(--text); font-size: var(--text-lg); font-weight: 600; }
+.token-ops .token-group > .checkbox { margin-left: var(--space-5); }
 .token-group h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
 .token-group ul { margin: 0; padding-left: var(--space-4); }
 .tokenpage > form:last-child { margin-top: var(--space-4); }
