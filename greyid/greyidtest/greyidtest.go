@@ -40,12 +40,19 @@ type Provider struct {
 	Account greyid.Account
 	// Expired, WrongIssuer, WrongNonce, BadSignature make the next token invalid that way.
 	Expired, WrongIssuer, WrongNonce, BadSignature bool
+	// The fake social API (social.go): Unknown are subs of no user (their follows skipped),
+	// SocialDown answers 503.
+	Unknown    []string
+	SocialDown bool
 
 	key    *rsa.PrivateKey
 	other  *rsa.PrivateKey
 	mu     sync.Mutex
 	codes  map[string]code
 	server *httptest.Server
+	// reported follows, in order, and the graph of the social API.
+	reported []greyid.Follow
+	social   socialState
 }
 
 type code struct {
@@ -63,10 +70,13 @@ func New(t testing.TB, clientID string) *Provider {
 	}
 	other, _ := rsa.GenerateKey(rand.Reader, 2048)
 	p := &Provider{ClientID: clientID, Secret: "test-secret", key: key, other: other, codes: map[string]code{},
+		social:  socialState{follows: map[string]map[string]map[string]bool{}, names: map[string]string{}, users: map[string]map[string]bool{}},
 		Account: greyid.Account{Sub: "sub-test", Email: "user@example.com", EmailVerified: true, Name: "Test User"}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /oauth/token", p.token)
 	mux.HandleFunc("GET /.well-known/jwks.json", p.jwks)
+	mux.HandleFunc("POST /api/social/follows", p.reportFollows)
+	mux.HandleFunc("GET /api/social/users/{sub}/suggestions", p.suggestions)
 	p.server = httptest.NewServer(mux)
 	t.Cleanup(p.server.Close)
 	p.URL = p.server.URL
